@@ -1,0 +1,77 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.38.3.
+--
+-- see: https://github.com/sol/hpack
+
+name:           wall
+version:        0.0.1
+build-type:     Simple
+
+library
+  exposed-modules:
+      Wall
+      Wall.TH
+  other-modules:
+      Paths_wall
+  hs-source-dirs:
+      src
+  default-extensions:
+      BlockArguments
+      DeriveFunctor
+      DeriveGeneric
+      DerivingStrategies
+      ExistentialQuantification
+      GeneralizedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      OverloadedStrings
+      RankNTypes
+      RecordWildCards
+      ScopedTypeVariables
+      TemplateHaskell
+      TypeApplications
+  build-depends:
+      aeson
+    , base >=4.7 && <5
+    , bytestring
+    , containers
+    , template-haskell
+    , text
+    , transformers
+  default-language: Haskell2010
+
+test-suite wall-test
+  type: exitcode-stdio-1.0
+  main-is: Spec.hs
+  other-modules:
+      Wall.Fixture
+      Paths_wall
+  hs-source-dirs:
+      test
+  default-extensions:
+      BlockArguments
+      DeriveFunctor
+      DeriveGeneric
+      DerivingStrategies
+      ExistentialQuantification
+      GeneralizedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      OverloadedStrings
+      RankNTypes
+      RecordWildCards
+      ScopedTypeVariables
+      TemplateHaskell
+      TypeApplications
+  build-depends:
+      aeson
+    , base >=4.7 && <5
+    , bytestring
+    , containers
+    , hspec
+    , template-haskell
+    , text
+    , transformers
+    , wall
+  default-language: Haskell2010

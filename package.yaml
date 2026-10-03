@@ -1,0 +1,42 @@
+name:    wall
+version: "0.0.1"
+
+dependencies:
+- base >= 4.7 && < 5
+- aeson
+- bytestring
+- containers
+- template-haskell
+- text
+- transformers
+
+default-extensions:
+- BlockArguments
+- DeriveFunctor
+- DeriveGeneric
+- DerivingStrategies
+- ExistentialQuantification
+- GeneralizedNewtypeDeriving
+- ImportQualifiedPost
+- LambdaCase
+- OverloadedStrings
+- RankNTypes
+- RecordWildCards
+- ScopedTypeVariables
+- TemplateHaskell
+- TypeApplications
+
+# The library contains all of our application code. The executable
+# defined below is just a thin wrapper.
+library:
+  source-dirs: src
+
+# Test suite
+tests:
+  wall-test:
+    main: Spec.hs
+    source-dirs: test
+    dependencies:
+    - wall
+    - hspec
+    - template-haskell
