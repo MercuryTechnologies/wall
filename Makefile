@@ -8,7 +8,7 @@ test: hpack
 	cabal --ghc-options='${GHC_OPTIONS}' test
 
 format-haskell:
-	find app/ src/ test/ -name "*.hs" -exec fourmolu -i {} +
+	find src/ test/ -name "*.hs" -exec fourmolu -i {} +
 
 format-nix:
 	alejandra --quiet .

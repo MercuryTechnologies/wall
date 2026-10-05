@@ -35,9 +35,9 @@ mkDeps tyName = do
   let smartName = mkName (prefix ++ "Deps")
       sigTy =
         foldr
-          (\ty r -> AppT (AppT ArrowT (AppT (ConT ''NodeRef) ty)) r)
+          ((AppT . AppT ArrowT . AppT (ConT ''NodeRef)) . snd)
           (AppT (ConT ''Deps) (ConT tyName))
-          (map snd slots)
+          slots
       argNames = [mkName ("a" ++ show i) | (i, _) <- zip [0 :: Int ..] slots]
       smartBody =
         LamE (map VarP argNames) $

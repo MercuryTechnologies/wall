@@ -106,6 +106,14 @@ check :: Bool -> e -> Validation (NonEmpty e) ()
 check True _ = valid
 check False e = Validation (Left (e :| []))
 
+failure :: e -> Validation (NonEmpty e) a
+failure e = Validation (Left (e :| []))
+
+validates :: Either e a -> Validation (NonEmpty e) a
+validates = \case
+  Left e -> failure e
+  Right a -> pure a
+
 --------------------------------------------------------------------------------
 -- Brick
 --------------------------------------------------------------------------------
@@ -129,8 +137,8 @@ data Brick i d e c o = Brick
 --------------------------------------------------------------------------------
 -- Dependencies
 --------------------------------------------------------------------------------
-
-data NodeId = NodeId {nodeIdText :: Text}
+newtype NodeId
+  = NodeId {nodeIdText :: Text}
   deriving stock (Show, Eq, Ord)
 
 newtype NodeRef a = NodeRef NodeId
@@ -405,7 +413,7 @@ data CatalogEntry = CatalogEntry
   }
   deriving stock (Show, Eq)
 
-data Catalog = Catalog
+newtype Catalog = Catalog
   { ctBricks :: [CatalogEntry]
   }
   deriving stock (Show, Eq)
@@ -446,72 +454,94 @@ data LoadedNode
   , lnDeps :: Map Text NodeId
   }
 
-loadBlueprint :: BrickRegistry -> Value -> Either Text [LoadedNode]
-loadBlueprint reg v = do
-  bp <- case fromJSON v of
-    Error err -> Left ("invalid blueprint: " <> mkText err)
-    Success bp -> Right bp
-  somes <- forM (bpNodes bp) \n ->
-    case Map.lookup (bnBrick n) reg of
-      Nothing -> Left ("node " <> bnId n <> ": unknown brick " <> brickKeyText (bnBrick n))
-      Just sb -> Right (n, sb)
-  let outputReps = Map.fromList [(bnId n, sbOutputRep sb) | (n, sb) <- somes]
-      positions = Map.fromList (zip (map bnId (bpNodes bp)) [0 :: Int ..])
-  forM (zip [0 :: Int ..] somes) \(idx, (n, SomeBrick b _ex _rep)) -> do
-    inp <- case fromJSON (bnInputs n) of
-      Error err -> Left ("node " <> bnId n <> ": invalid inputs: " <> mkText err)
-      Success i -> Right i
-    let expected = Map.fromList (brickDepFields b)
+loadBlueprint :: BrickRegistry -> Value -> Either (NonEmpty Text) [LoadedNode]
+loadBlueprint reg v = case fromJSON v of
+  Error err -> Left ("invalid blueprint: " <> mkText err :| [])
+  Success bp -> getValidation (validateBlueprint reg bp)
+
+validateBlueprint :: BrickRegistry -> Blueprint -> Validation (NonEmpty Text) [LoadedNode]
+validateBlueprint reg bp =
+  traverse (checkNode reg outputReps positions) (zip [0 :: Int ..] (bpNodes bp))
+  where
+    outputReps =
+      Map.fromList
+        [ (bnId n, sbOutputRep sb)
+        | n <- bpNodes bp
+        , Just sb <- [Map.lookup (bnBrick n) reg]
+        ]
+    positions = Map.fromList (zip (map bnId (bpNodes bp)) [0 :: Int ..])
+
+checkNode ::
+  BrickRegistry ->
+  Map Text SomeTypeRep ->
+  Map Text Int ->
+  (Int, BlueprintNode) ->
+  Validation (NonEmpty Text) LoadedNode
+checkNode reg outputReps positions (idx, n) = case Map.lookup (bnBrick n) reg of
+  Nothing -> failure ("node " <> bnId n <> ": unknown brick " <> brickKeyText (bnBrick n))
+  Just (SomeBrick b _ex _rep) ->
+    let inp = validates $ case fromJSON (bnInputs n) of
+          Error err -> Left ("node " <> bnId n <> ": invalid inputs: " <> mkText err)
+          Success i -> Right i
+        expected = Map.fromList (brickDepFields b)
         provided = bnDeps n
         missing = [s | s <- Map.keys expected, not (Map.member s provided)]
-    for_ missing \s -> Left (bnId n <> " deps." <> s <> ": missing")
-    wired <-
-      Map.traverseWithKey
-        (checkEdge idx (bnId n) expected outputReps positions)
-        provided
-    pure LoadedNode {lnId = bnId n, lnBrick = b, lnInput = inp, lnDeps = wired}
+        missingErrs = for_ missing \s -> failure (bnId n <> " deps." <> s <> ": missing")
+        wired = Map.traverseWithKey (checkEdge idx (bnId n) expected outputReps positions) provided
+     in (\i () w -> LoadedNode {lnId = bnId n, lnBrick = b, lnInput = i, lnDeps = w})
+          <$> inp
+          <*> missingErrs
+          <*> wired
   where
-    checkEdge idx nodeId expected outputReps positions slot target = do
-      wantRep <- case Map.lookup slot expected of
-        Nothing ->
-          Left
-            ( nodeId
-                <> " deps."
-                <> slot
-                <> ": unknown slot (valid: "
-                <> T.intercalate ", " (Map.keys expected)
-                <> ")"
-            )
-        Just r -> Right r
-      case Map.lookup target positions of
-        Nothing -> Left (nodeId <> " deps." <> slot <> ": unknown node " <> target)
-        Just pos
-          | pos >= idx ->
-              Left
-                ( nodeId
-                    <> " deps."
-                    <> slot
-                    <> ": must reference an earlier node, "
-                    <> target
-                    <> " comes later"
-                )
-          | otherwise -> Right ()
-      actualRep <- case Map.lookup target outputReps of
-        Nothing -> Left (nodeId <> " deps." <> slot <> ": unknown node " <> target)
-        Just r -> Right r
-      when (wantRep /= actualRep) $
-        Left
-          ( nodeId
-              <> " deps."
-              <> slot
-              <> ": expected "
-              <> typeName wantRep
-              <> ", node "
-              <> target
-              <> " produces "
-              <> typeName actualRep
-          )
-      pure (NodeId target)
+    checkEdge idx nodeId expected outputReps positions slot target =
+      NodeId target <$ (checkSlot *> checkOrder *> checkType)
+      where
+        checkSlot = case Map.lookup slot expected of
+          Nothing ->
+            failure
+              ( nodeId
+                  <> " deps."
+                  <> slot
+                  <> ": unknown slot (valid: "
+                  <> T.intercalate ", " (Map.keys expected)
+                  <> ")"
+              )
+          Just r -> pure r
+        checkOrder = case Map.lookup target positions of
+          Nothing -> failure (nodeId <> " deps." <> slot <> ": unknown node " <> target)
+          Just pos ->
+            if pos >= idx
+              then
+                failure
+                  ( nodeId
+                      <> " deps."
+                      <> slot
+                      <> ": must reference an earlier node, "
+                      <> target
+                      <> " comes later"
+                  )
+              else valid
+        checkType
+          | Just pos <- Map.lookup target positions
+          , pos < idx =
+              case (Map.lookup slot expected, Map.lookup target outputReps) of
+                (Just wantRep, Just actualRep) ->
+                  if wantRep /= actualRep
+                    then
+                      failure
+                        ( nodeId
+                            <> " deps."
+                            <> slot
+                            <> ": expected "
+                            <> typeName wantRep
+                            <> ", node "
+                            <> target
+                            <> " produces "
+                            <> typeName actualRep
+                        )
+                    else valid
+                _ -> valid
+          | otherwise = valid
 
 --------------------------------------------------------------------------------
 -- CLI embedding
@@ -546,8 +576,8 @@ wallMain reg =
               Right bp' -> BLC.putStrLn (encode bp')
     ["lint", file] -> withBlueprint file \bp ->
       case loadBlueprint reg bp of
-        Left err -> do
-          TIO.hPutStrLn stderr err
+        Left errs -> do
+          for_ errs (TIO.hPutStrLn stderr)
           exitFailure
         Right _nodes -> putStrLn "ok"
     _ -> do

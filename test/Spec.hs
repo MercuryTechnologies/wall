@@ -77,9 +77,10 @@ spec = do
 
   describe "loadBlueprint" $ do
     let bp = graphOf "seed-post" seedPost
+        hasError needle = any (T.isInfixOf needle)
     it "round-trips graphOf output through the registry" $ do
       case loadBlueprint exampleBricks (toJSON bp) of
-        Left err -> fail (T.unpack err)
+        Left errs -> fail (show errs)
         Right nodes -> length nodes `shouldBe` 4
 
     it "flags type mismatches per edge" $ do
@@ -88,7 +89,7 @@ spec = do
             | n <- bpNodes bp
             ]
       case loadBlueprint exampleBricks (toJSON bp {bpNodes = rewired}) of
-        Left err -> err `shouldSatisfy` T.isInfixOf "expected UserOutput"
+        Left errs -> errs `shouldSatisfy` hasError "expected UserOutput"
         Right _ -> fail "expected a lint failure"
 
     it "flags deps that point at later nodes" $ do
@@ -97,7 +98,7 @@ spec = do
             | n <- bpNodes bp
             ]
       case loadBlueprint exampleBricks (toJSON bp {bpNodes = rewired}) of
-        Left err -> err `shouldSatisfy` T.isInfixOf "earlier"
+        Left errs -> errs `shouldSatisfy` hasError "earlier"
         Right _ -> fail "expected a lint failure"
 
     it "flags unknown bricks" $ do
@@ -115,7 +116,40 @@ spec = do
             | n <- bpNodes bp
             ]
       case loadBlueprint exampleBricks (toJSON bp {bpNodes = rewired}) of
-        Left err -> err `shouldSatisfy` T.isInfixOf "missing"
+        Left errs -> errs `shouldSatisfy` hasError "missing"
+        Right _ -> fail "expected a lint failure"
+
+    it "accumulates independent faults in one pass" $ do
+      let broken =
+            [ case bnId n of
+                "n0" -> n {bnBrick = BrickKey "deadbeef:bogus"}
+                "n2" -> n {bnDeps = Map.delete "member" (bnDeps n)}
+                "n3" -> n {bnDeps = Map.insert "author" "n2" (bnDeps n)}
+                _ -> n
+            | n <- bpNodes bp
+            ]
+      case loadBlueprint exampleBricks (toJSON bp {bpNodes = broken}) of
+        Left errs -> do
+          errs `shouldSatisfy` hasError "unknown brick"
+          errs `shouldSatisfy` hasError "deps.member: missing"
+          errs `shouldSatisfy` hasError "expected UserOutput"
+          length errs `shouldBe` 3
+        Right _ -> fail "expected a lint failure"
+
+    it "still reports the rest when a brick is unknown" $ do
+      let broken =
+            [ case bnId n of
+                "n0" -> n {bnBrick = BrickKey "deadbeef:bogus"}
+                "n2" -> n {bnDeps = Map.insert "admin" "n3" (bnDeps n)}
+                _ -> n
+            | n <- bpNodes bp
+            ]
+      case loadBlueprint exampleBricks (toJSON bp {bpNodes = broken}) of
+        Left errs -> do
+          errs `shouldSatisfy` hasError "unknown brick"
+          errs `shouldSatisfy` hasError "must reference an earlier node"
+          hasError "n3 deps.author" errs `shouldBe` False
+          length errs `shouldBe` 2
         Right _ -> fail "expected a lint failure"
 
   describe "mkDeps-generated DepSpec" $ do

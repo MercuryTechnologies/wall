@@ -15,4 +15,3 @@ pkgs.mkShell {
   withHoogle = true;
   LANG = "en_US.utf8";
 }
-

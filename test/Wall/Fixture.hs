@@ -33,7 +33,7 @@ data UserInput = UserInput
 
 $(deriveJSON defaultOptions ''UserInput)
 
-data UserOutput = UserOutput {userId :: UserId}
+newtype UserOutput = UserOutput {userId :: UserId}
 
 data UserError = InvalidEmail Text | DuplicateEmail Text
   deriving stock (Show, Eq)
@@ -61,7 +61,7 @@ user =
 
 newtype TeamId = TeamId Text deriving stock (Show, Eq)
 
-data TeamInput = TeamInput {teamName :: Text}
+newtype TeamInput = TeamInput {teamName :: Text}
 
 $(deriveJSON defaultOptions ''TeamInput)
 
@@ -72,12 +72,12 @@ data TeamDep = TeamDep
 
 $(mkDeps ''TeamDep)
 
-data TeamOutput = TeamOutput {teamId :: TeamId}
+newtype TeamOutput = TeamOutput {teamId :: TeamId}
 
 data TeamError = TeamNeedsTwoPeople | TeamNameEmpty
   deriving stock (Show, Eq)
 
-data TeamCapabilities m = TeamCapabilities
+newtype TeamCapabilities m = TeamCapabilities
   { createTeam :: TeamInput -> UserId -> UserId -> m TeamOutput
   }
 
@@ -117,12 +117,12 @@ data PostDep = PostDep
 
 $(mkDeps ''PostDep)
 
-data PostOutput = PostOutput {postId :: PostId}
+newtype PostOutput = PostOutput {postId :: PostId}
 
 data PostError = TitleEmpty
   deriving stock (Show, Eq)
 
-data PostCapabilities m = PostCapabilities
+newtype PostCapabilities m = PostCapabilities
   { createPost :: PostInput -> UserId -> TeamId -> m PostOutput
   }
 
