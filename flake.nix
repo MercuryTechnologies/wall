@@ -26,5 +26,16 @@
       packages = flake-utils.lib.flattenTree {
         inherit wall;
       };
+      checks = {
+        hlint =
+          pkgs.runCommand "hlint" {
+            nativeBuildInputs = [pkgs.haskellPackages.hlint];
+          }
+          ''
+            hlint ${self}
+            touch $out
+          '';
+        test = pkgs.haskell.lib.doCheck wall;
+      };
     });
 }
