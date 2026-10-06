@@ -23,6 +23,7 @@ import System.IO (hPutStrLn, stderr)
 
 import Wall.Blueprint (Blueprint)
 import Wall.Load (loadBlueprint)
+import Wall.Mermaid (renderMermaid)
 import Wall.Registry (BrickRegistry, catalogOf)
 import Wall.Runner (RunLog (..), RunReport (..), describeRunError, runBlueprint)
 import Wall.Template (spliceFill, templateOf)
@@ -33,6 +34,7 @@ data Command
   | CommandTemplate FilePath
   | CommandSplice FilePath FilePath
   | CommandLint FilePath
+  | CommandMermaid FilePath
   | CommandRun FilePath (Maybe FilePath) (Maybe FilePath)
 
 data RunPaths = RunPaths
@@ -94,6 +96,10 @@ wallMain registry = execParser commandInfo >>= run
             for_ errors (TIO.hPutStrLn stderr)
             exitFailure
           Right _loaded -> putStrLn "ok"
+      CommandMermaid file -> withBlueprint file $ \value ->
+        case fromJSON value :: Result Blueprint of
+          Error err -> printError ("invalid blueprint: " ++ err)
+          Success blueprint -> TIO.putStr (renderMermaid blueprint)
       CommandRun file logPath prefixPath -> do
         succeeded <- runCommand registry file (runPathsFor file logPath prefixPath)
         unless succeeded exitFailure
@@ -128,6 +134,9 @@ commandParser =
         <> command
           "lint"
           (info (CommandLint <$> blueprintArgument) (progDesc "validate a blueprint against the brick catalog"))
+        <> command
+          "mermaid"
+          (info (CommandMermaid <$> blueprintArgument) (progDesc "print a blueprint as a mermaid flowchart"))
         <> command
           "run"
           ( info

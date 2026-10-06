@@ -5,6 +5,7 @@ module Wall (
   module Wall.Dependencies,
   module Wall.Json,
   module Wall.Load,
+  module Wall.Mermaid,
   module Wall.Registry,
   module Wall.Runner,
   module Wall.Template,
@@ -28,6 +29,7 @@ import Wall.Cli
 import Wall.Dependencies
 import Wall.Json
 import Wall.Load
+import Wall.Mermaid
 import Wall.Registry
 import Wall.Runner
 import Wall.Template

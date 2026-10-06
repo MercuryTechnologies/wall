@@ -17,6 +17,7 @@ library
       Wall.Dependencies
       Wall.Json
       Wall.Load
+      Wall.Mermaid
       Wall.Registry
       Wall.Runner
       Wall.Template
@@ -60,6 +61,7 @@ test-suite wall-test
       Wall.DependenciesSpec
       Wall.Fixture
       Wall.LoadSpec
+      Wall.MermaidSpec
       Wall.RegistrySpec
       Wall.RunLogSpec
       Wall.RunnerSpec
