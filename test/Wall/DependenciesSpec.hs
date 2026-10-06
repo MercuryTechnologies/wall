@@ -11,6 +11,12 @@ spec = do
     it "derives slot names and type reps" $ do
       map fst (dependencyFields (Proxy @PostDependencies)) `shouldBe` ["author", "team"]
       map
-        (typeName . snd)
+        (typeName . slotRep . snd)
         (dependencyFields (Proxy @TeamDependencies))
         `shouldBe` ["UserOutput", "UserOutput"]
+
+    it "brain damage: a list field derives a many slot over its element type" $
+      dependencyFields (Proxy @BandDependencies)
+        `shouldBe` [ ("manager", Slot SlotOne (someRep (Proxy @UserOutput)))
+                   , ("members", Slot SlotMany (someRep (Proxy @UserOutput)))
+                   ]

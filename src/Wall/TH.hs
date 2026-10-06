@@ -9,6 +9,7 @@ import Data.Ord (comparing)
 import Language.Haskell.TH
 
 import Wall
+import Wall.Dependencies (bondMany, bondOne)
 
 deriveDependencies :: Name -> Q [Dec]
 deriveDependencies targetName = do
@@ -28,7 +29,7 @@ deriveDependencies targetName = do
     either
       fail
       pure
-      (deriveSlots (map (\(fieldName, _strictness, fieldType) -> (nameBase fieldName, fieldType)) fields))
+      (deriveSlots (map (\(fieldName, _strictness, fieldType) -> (nameBase fieldName, slotShape fieldType)) fields))
   argNames <-
     traverse
       (\index -> newName ("ref" ++ show (index :: Int)))
@@ -36,32 +37,44 @@ deriveDependencies targetName = do
   dependenciesMap <- newName "dependenciesMap"
   let typeBase = nameBase targetName
       smartName = mkName (lowerFirst typeBase)
+      parameterType = \case
+        (SlotOne, elementType) -> AppT (ConT ''BrickRef) elementType
+        (SlotMany, elementType) -> AppT ListT (AppT (ConT ''BrickRef) elementType)
       signatureType =
         foldr
-          ((AppT . AppT ArrowT . AppT (ConT ''BrickRef)) . snd)
+          ((AppT . AppT ArrowT . parameterType) . snd)
           (AppT (ConT ''Dependencies) (ConT targetName))
           slots
+      bondFunction = \case
+        SlotOne -> 'bondOne
+        SlotMany -> 'bondMany
       smartBody =
         LamE (map VarP argNames) $
           AppE (VarE 'mkDependenciesUnchecked) $
             ListE
               ( zipWith
-                  ( \(slot, _fieldType) argName ->
+                  ( \(slot, (arity, _elementType)) argName ->
                       TupE
                         [ Just (AppE (VarE 'mkText) (LitE (StringL slot)))
-                        , Just (AppE (VarE 'mortarOf) (VarE argName))
+                        , Just (AppE (VarE (bondFunction arity)) (VarE argName))
                         ]
                   )
                   slots
                   argNames
               )
-      fieldAtExpression slot fieldType =
+      fieldFunction = \case
+        SlotOne -> 'fieldAt
+        SlotMany -> 'fieldsAt
+      fieldAtExpression slot (arity, elementType) =
         AppE
           ( AppE
-              (AppTypeE (VarE 'fieldAt) fieldType)
+              (AppTypeE (VarE (fieldFunction arity)) elementType)
               (AppE (VarE 'mkText) (LitE (StringL slot)))
           )
           (VarE dependenciesMap)
+      arityConstructor = \case
+        SlotOne -> 'SlotOne
+        SlotMany -> 'SlotMany
       buildBody =
         LamE [VarP dependenciesMap] $
           case map (uncurry fieldAtExpression) slots of
@@ -73,13 +86,16 @@ deriveDependencies targetName = do
                 )
                 (InfixE (Just (ConE constructorName)) (VarE '(<$>)) (Just firstExpression))
                 restExpressions
-      slotEntry (slot, fieldType) =
+      slotEntry (slot, (arity, elementType)) =
         TupE
           [ Just (AppE (VarE 'mkText) (LitE (StringL slot)))
           , Just
               ( AppE
-                  (VarE 'someRep)
-                  (SigE (ConE 'Proxy) (AppT (ConT ''Proxy) fieldType))
+                  (AppE (ConE 'Slot) (ConE (arityConstructor arity)))
+                  ( AppE
+                      (VarE 'someRep)
+                      (SigE (ConE 'Proxy) (AppT (ConT ''Proxy) elementType))
+                  )
               )
           ]
       instanceDec =
@@ -97,6 +113,12 @@ deriveDependencies targetName = do
     , FunD smartName [Clause [] (NormalB smartBody) []]
     , instanceDec
     ]
+
+slotShape :: Type -> (SlotArity, Type)
+slotShape = \case
+  AppT ListT elementType -> (SlotMany, elementType)
+  AppT (ConT listName) elementType | listName == ''[] -> (SlotMany, elementType)
+  fieldType -> (SlotOne, fieldType)
 
 deriveSlots :: [(String, b)] -> Either String [(String, b)]
 deriveSlots fields = do

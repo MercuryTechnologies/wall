@@ -16,7 +16,7 @@ import Type.Reflection (SomeTypeRep)
 
 import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Brick (Brick, BrickKey (..))
-import Wall.Dependencies (BrickId (..), HasDependencies)
+import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
 import Wall.Registry (BrickRegistry (..), SomeBrick (..), brickDependencyFields, typeName)
 import Wall.Validation (Validation, failure, getValidation, valid, validates)
 
@@ -34,7 +34,7 @@ data Loaded
   { loadedId :: Text
   , loadedBrick :: Brick i d e c o
   , loadedInput :: i
-  , loadedDependencies :: Map Text BrickId
+  , loadedDependencies :: Map Text (Bond BrickId)
   , loadedCreateIO :: i -> d -> IO (Either e o)
   }
 
@@ -96,71 +96,74 @@ checkLaid registry outputReps positions (index, laid) =
           missingErrs =
             for_ missing $ \slot ->
               failure (laidId laid <> " dependencies." <> slot <> ": missing")
-          wired =
+          bonds =
             Map.traverseWithKey
               (checkEdge index (laidId laid) expected outputReps positions)
               provided
-       in ( \parsedInput () wiring ->
+       in ( \parsedInput () checkedBonds ->
               Loaded
                 { loadedId = laidId laid
                 , loadedBrick = brick
                 , loadedInput = parsedInput
-                , loadedDependencies = wiring
+                , loadedDependencies = checkedBonds
                 , loadedCreateIO = create
                 }
           )
             <$> input
             <*> missingErrs
-            <*> wired
+            <*> bonds
   where
-    checkEdge index laidIdentifier expected outputReps positions slot target =
-      BrickId target <$ (checkSlot *> checkOrder *> checkType)
+    checkEdge index laidIdentifier expected outputReps positions slot provided =
+      case Map.lookup slot expected of
+        Nothing ->
+          failure
+            ( prefix
+                <> ": unknown slot (valid: "
+                <> T.intercalate ", " (Map.keys expected)
+                <> ")"
+            )
+        Just Slot {slotArity, slotRep} -> case (slotArity, provided) of
+          (SlotOne, Single target) -> Single <$> checkTarget prefix slotRep target
+          (SlotMany, Course targets) ->
+            Course
+              <$> traverse
+                ( \(position, target) ->
+                    checkTarget (prefix <> "[" <> T.pack (show position) <> "]") slotRep target
+                )
+                (zip [0 :: Int ..] targets)
+          (SlotOne, Course _) -> failure (prefix <> ": expected one brick id, got a list")
+          (SlotMany, Single _) -> failure (prefix <> ": expected a list of brick ids")
       where
-        checkSlot = case Map.lookup slot expected of
-          Nothing ->
-            failure
-              ( laidIdentifier
-                  <> " dependencies."
-                  <> slot
-                  <> ": unknown slot (valid: "
-                  <> T.intercalate ", " (Map.keys expected)
-                  <> ")"
-              )
-          Just expectedRep -> pure expectedRep
-        checkOrder = case Map.lookup target positions of
-          Nothing ->
-            failure
-              (laidIdentifier <> " dependencies." <> slot <> ": unknown brick " <> target)
-          Just targetPosition ->
-            if targetPosition >= index
-              then
-                failure
-                  ( laidIdentifier
-                      <> " dependencies."
-                      <> slot
-                      <> ": must reference an earlier brick, "
-                      <> target
-                      <> " comes later"
-                  )
-              else valid
-        checkType
-          | Just targetPosition <- Map.lookup target positions
-          , targetPosition < index =
-              case (Map.lookup slot expected, Map.lookup target outputReps) of
-                (Just wantRep, Just actualRep) ->
-                  if wantRep /= actualRep
-                    then
-                      failure
-                        ( laidIdentifier
-                            <> " dependencies."
-                            <> slot
-                            <> ": expected "
-                            <> typeName wantRep
-                            <> ", brick "
-                            <> target
-                            <> " produces "
-                            <> typeName actualRep
-                        )
-                    else valid
-                _ -> valid
-          | otherwise = valid
+        prefix = laidIdentifier <> " dependencies." <> slot
+        checkTarget label wantRep target =
+          BrickId target <$ (checkOrder *> checkType)
+          where
+            checkOrder = case Map.lookup target positions of
+              Nothing -> failure (label <> ": unknown brick " <> target)
+              Just targetPosition ->
+                if targetPosition >= index
+                  then
+                    failure
+                      ( label
+                          <> ": must reference an earlier brick, "
+                          <> target
+                          <> " comes later"
+                      )
+                  else valid
+            checkType
+              | Just targetPosition <- Map.lookup target positions
+              , targetPosition < index =
+                  case Map.lookup target outputReps of
+                    Just actualRep
+                      | wantRep /= actualRep ->
+                          failure
+                            ( label
+                                <> ": expected "
+                                <> typeName wantRep
+                                <> ", brick "
+                                <> target
+                                <> " produces "
+                                <> typeName actualRep
+                            )
+                    _ -> valid
+              | otherwise = valid
