@@ -3,39 +3,44 @@
 
   inputs = {
     nixpkgs.url = "nixpkgs/nixpkgs-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
   };
 
   outputs = {
     self,
     nixpkgs,
-    flake-utils,
     ...
-  }:
-    flake-utils.lib.eachSystem ["x86_64-linux" "x86_64-darwin" "aarch64-darwin"] (system: let
-      pkgs = import nixpkgs {
-        inherit system;
-        config.allowBroken = true;
-      };
+  }: let
+    supportedSystems = [
+      "x86_64-linux"
+      "x86_64-darwin"
+      "aarch64-darwin"
+    ];
+
+    forAllSystems = function:
+      nixpkgs.lib.genAttrs supportedSystems
+      (system: function (import nixpkgs {inherit system; config.allowBroken = true;}));
+  in {
+    devShells = forAllSystems (pkgs: {
+      default = import ./shell.nix {inherit pkgs;};
+    });
+
+    packages = forAllSystems (pkgs: let
       wall = pkgs.callPackage ./wall.nix {};
     in {
-      devShell = import ./shell.nix {
-        inherit pkgs;
-      };
-      defaultPackage = wall;
-      packages = flake-utils.lib.flattenTree {
-        inherit wall;
-      };
-      checks = {
-        hlint =
-          pkgs.runCommand "hlint" {
-            nativeBuildInputs = [pkgs.haskellPackages.hlint];
-          }
-          ''
-            hlint ${self}
-            touch $out
-          '';
-        test = pkgs.haskell.lib.doCheck wall;
-      };
+      inherit wall;
+      default = wall;
     });
+
+    checks = forAllSystems (pkgs: let
+      wall = pkgs.callPackage ./wall.nix {};
+    in {
+      hlint = pkgs.runCommand "hlint" {
+        nativeBuildInputs = [pkgs.haskellPackages.hlint];
+      } ''
+        hlint ${self}
+        touch $out
+      '';
+      test = pkgs.haskell.lib.doCheck wall;
+    });
+  };
 }

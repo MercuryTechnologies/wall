@@ -6,12 +6,12 @@ dependencies:
 - aeson
 - bytestring
 - containers
+- optparse-applicative
 - template-haskell
 - text
 - transformers
 
 default-extensions:
-- BlockArguments
 - DeriveFunctor
 - DeriveGeneric
 - DerivingStrategies
@@ -39,4 +39,5 @@ tests:
     dependencies:
     - wall
     - hspec
+    - hspec-discover
     - template-haskell

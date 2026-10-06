@@ -11,13 +11,21 @@ build-type:     Simple
 library
   exposed-modules:
       Wall
+      Wall.Blueprint
+      Wall.Cli
+      Wall.Dependencies
+      Wall.Json
+      Wall.Load
+      Wall.Mold
+      Wall.Registry
+      Wall.Template
       Wall.TH
+      Wall.Validation
   other-modules:
       Paths_wall
   hs-source-dirs:
       src
   default-extensions:
-      BlockArguments
       DeriveFunctor
       DeriveGeneric
       DerivingStrategies
@@ -36,6 +44,7 @@ library
     , base >=4.7 && <5
     , bytestring
     , containers
+    , optparse-applicative
     , template-haskell
     , text
     , transformers
@@ -45,12 +54,16 @@ test-suite wall-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Wall.BlueprintSpec
+      Wall.DependenciesSpec
       Wall.Fixture
+      Wall.LoadSpec
+      Wall.RegistrySpec
+      Wall.TemplateSpec
       Paths_wall
   hs-source-dirs:
       test
   default-extensions:
-      BlockArguments
       DeriveFunctor
       DeriveGeneric
       DerivingStrategies
@@ -70,6 +83,8 @@ test-suite wall-test
     , bytestring
     , containers
     , hspec
+    , hspec-discover
+    , optparse-applicative
     , template-haskell
     , text
     , transformers

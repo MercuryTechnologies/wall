@@ -5,24 +5,19 @@ module Wall.Fixture (
   UserInput (..),
   TeamInput (..),
   PostInput (..),
-  TeamDep,
-  PostDep,
+  TeamDependencies,
+  PostDependencies,
   Seeded (..),
   seedTeam,
   welcome,
   seedPost,
-  exampleBricks,
+  exampleMolds,
 ) where
 
-import Data.Aeson.TH (defaultOptions, deriveJSON)
 import Data.Text (Text)
 import Data.Text qualified as T
 
 import Wall.TH
-
---------------------------------------------------------------------------------
--- user
---------------------------------------------------------------------------------
 
 newtype UserId = UserId Text deriving stock (Show, Eq)
 
@@ -31,7 +26,7 @@ data UserInput = UserInput
   , email :: Text
   }
 
-$(deriveJSON defaultOptions ''UserInput)
+$(deriveJsonWith "" ''UserInput)
 
 newtype UserOutput = UserOutput {userId :: UserId}
 
@@ -43,34 +38,30 @@ data UserCapabilities m = UserCapabilities
   , readUser :: UserId -> m UserInput
   }
 
-user :: Brick UserInput () UserError UserCapabilities UserOutput
+user :: Mold UserInput () UserError UserCapabilities UserOutput
 user =
-  Brick
-    { brickKey = BrickKey "user"
-    , brickDescription = "Create a user"
-    , brickInputValidation = \inp ->
-        check (T.isInfixOf "@" (email inp)) (InvalidEmail (email inp))
-    , brickValidation = \_ _ -> valid
-    , brickUniqueBy = \inp -> Just (UniqueKey ("email:" <> email inp))
-    , brickCreate = \caps inp () -> createUser caps inp
+  Mold
+    { moldKey = MoldKey "user"
+    , moldDescription = "Create a user"
+    , moldInputValidation = \input ->
+        check (T.isInfixOf "@" (email input)) (InvalidEmail (email input))
+    , moldValidation = \_ _ -> valid
+    , moldUniqueBy = \input -> Just (UniqueKey ("email:" <> email input))
+    , moldCreate = \capabilities input () -> createUser capabilities input
     }
-
---------------------------------------------------------------------------------
--- team
---------------------------------------------------------------------------------
 
 newtype TeamId = TeamId Text deriving stock (Show, Eq)
 
 newtype TeamInput = TeamInput {teamName :: Text}
 
-$(deriveJSON defaultOptions ''TeamInput)
+$(deriveJsonWith "" ''TeamInput)
 
-data TeamDep = TeamDep
-  { teamDepAdmin :: UserOutput
-  , teamDepMember :: UserOutput
+data TeamDependencies = TeamDependencies
+  { teamDependenciesAdmin :: UserOutput
+  , teamDependenciesMember :: UserOutput
   }
 
-$(mkDeps ''TeamDep)
+$(deriveDependencies ''TeamDependencies)
 
 newtype TeamOutput = TeamOutput {teamId :: TeamId}
 
@@ -81,25 +72,25 @@ newtype TeamCapabilities m = TeamCapabilities
   { createTeam :: TeamInput -> UserId -> UserId -> m TeamOutput
   }
 
-team :: Brick TeamInput TeamDep TeamError TeamCapabilities TeamOutput
+team :: Mold TeamInput TeamDependencies TeamError TeamCapabilities TeamOutput
 team =
-  Brick
-    { brickKey = BrickKey "team"
-    , brickDescription = "Create a team with an admin and a member"
-    , brickInputValidation = \inp ->
-        check (teamName inp /= "") TeamNameEmpty
-    , brickValidation = \_ dep ->
+  Mold
+    { moldKey = MoldKey "team"
+    , moldDescription = "Create a team with an admin and a member"
+    , moldInputValidation = \input ->
+        check (teamName input /= "") TeamNameEmpty
+    , moldValidation = \_ dependencies ->
         check
-          (userId (teamDepAdmin dep) /= userId (teamDepMember dep))
+          (userId (teamDependenciesAdmin dependencies) /= userId (teamDependenciesMember dependencies))
           TeamNeedsTwoPeople
-    , brickUniqueBy = const Nothing
-    , brickCreate = \caps inp dep ->
-        createTeam caps inp (userId (teamDepAdmin dep)) (userId (teamDepMember dep))
+    , moldUniqueBy = const Nothing
+    , moldCreate = \capabilities input dependencies ->
+        createTeam
+          capabilities
+          input
+          (userId (teamDependenciesAdmin dependencies))
+          (userId (teamDependenciesMember dependencies))
     }
-
---------------------------------------------------------------------------------
--- post
---------------------------------------------------------------------------------
 
 newtype PostId = PostId Text deriving stock (Show, Eq)
 
@@ -108,14 +99,14 @@ data PostInput = PostInput
   , body :: Text
   }
 
-$(deriveJSON defaultOptions ''PostInput)
+$(deriveJsonWith "" ''PostInput)
 
-data PostDep = PostDep
-  { postDepAuthor :: UserOutput
-  , postDepTeam :: TeamOutput
+data PostDependencies = PostDependencies
+  { postDependenciesAuthor :: UserOutput
+  , postDependenciesTeam :: TeamOutput
   }
 
-$(mkDeps ''PostDep)
+$(deriveDependencies ''PostDependencies)
 
 newtype PostOutput = PostOutput {postId :: PostId}
 
@@ -126,46 +117,49 @@ newtype PostCapabilities m = PostCapabilities
   { createPost :: PostInput -> UserId -> TeamId -> m PostOutput
   }
 
-post :: Brick PostInput PostDep PostError PostCapabilities PostOutput
+post :: Mold PostInput PostDependencies PostError PostCapabilities PostOutput
 post =
-  Brick
-    { brickKey = BrickKey "post"
-    , brickDescription = "Create a post by an author in a team"
-    , brickInputValidation = \(PostInput t _) ->
-        check (t /= "") TitleEmpty
-    , brickValidation = \_ _ -> valid
-    , brickUniqueBy = const Nothing
-    , brickCreate = \caps inp dep ->
-        createPost caps inp (userId (postDepAuthor dep)) (teamId (postDepTeam dep))
+  Mold
+    { moldKey = MoldKey "post"
+    , moldDescription = "Create a post by an author in a team"
+    , moldInputValidation = \(PostInput postTitle _) ->
+        check (postTitle /= "") TitleEmpty
+    , moldValidation = \_ _ -> valid
+    , moldUniqueBy = const Nothing
+    , moldCreate = \capabilities input dependencies ->
+        createPost
+          capabilities
+          input
+          (userId (postDependenciesAuthor dependencies))
+          (teamId (postDependenciesTeam dependencies))
     }
 
---------------------------------------------------------------------------------
--- walls
---------------------------------------------------------------------------------
-
 data Seeded = Seeded
-  { seededAdmin :: NodeRef UserOutput
-  , seededMember :: NodeRef UserOutput
-  , seededTeam :: NodeRef TeamOutput
+  { seededAdmin :: BrickRef UserOutput
+  , seededMember :: BrickRef UserOutput
+  , seededTeam :: BrickRef TeamOutput
   }
 
 seedTeam :: Wall Seeded
 seedTeam = do
-  admin <- lay user (UserInput "Ada Lovelace" "ada@acme.test") noDeps
-  member <- lay user (UserInput "Grace Hopper" "grace@acme.test") noDeps
-  t <- lay team (TeamInput "Analytical Engine") (teamDeps admin member)
-  pure Seeded {seededAdmin = admin, seededMember = member, seededTeam = t}
+  admin <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
+  member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") noDependencies
+  seeded <- lay team (TeamInput "Pink Floyd") (teamDependencies admin member)
+  pure Seeded {seededAdmin = admin, seededMember = member, seededTeam = seeded}
 
-welcome :: Seeded -> Wall (NodeRef PostOutput)
+welcome :: Seeded -> Wall (BrickRef PostOutput)
 welcome Seeded {..} =
-  lay post (PostInput "Hello" "First!") (postDeps seededAdmin seededTeam)
+  lay
+    post
+    (PostInput "Another Brick in the Wall, Part II" "We don't need no education")
+    (postDependencies seededAdmin seededTeam)
 
-seedPost :: Wall (NodeRef PostOutput)
+seedPost :: Wall (BrickRef PostOutput)
 seedPost = seedTeam >>= welcome
 
-exampleBricks :: BrickRegistry
-exampleBricks =
-  registerBrick post (PostInput "" "")
-    . registerBrick team (TeamInput "")
-    . registerBrick user (UserInput "" "")
-    $ emptyBricks
+exampleMolds :: MoldRegistry
+exampleMolds =
+  registerMold post (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
+    . registerMold team (TeamInput "Publius Enigma")
+    . registerMold user (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+    $ emptyMolds

@@ -1,85 +1,101 @@
 module Wall.TH (
-  mkDeps,
+  deriveDependencies,
   module Wall,
 ) where
 
-import Wall
-
-import Data.Char (isLower, isUpper, toLower)
-import Data.List (intersect, maximumBy)
+import Data.Char (isLower, isUpper)
+import Data.List (find, intersect, maximumBy)
 import Data.Ord (comparing)
 import Language.Haskell.TH
 
---------------------------------------------------------------------------------
--- mkDeps: DepSpec instances + smart constructors for dependency records
---------------------------------------------------------------------------------
+import Wall
 
-mkDeps :: Name -> Q [Dec]
-mkDeps tyName = do
-  info <- reify tyName
-  (ctorName, fields) <- case info of
-    TyConI (DataD _ _ _ _ [RecC c fs] _) -> pure (c, fs)
-    TyConI (NewtypeD _ _ _ _ (RecC c fs) _) -> pure (c, fs)
+deriveDependencies :: Name -> Q [Dec]
+deriveDependencies typeName = do
+  info <- reify typeName
+  (constructorName, fields) <- case info of
+    TyConI (DataD _ _ _ _ [RecC constructor recordFields] _) ->
+      pure (constructor, recordFields)
+    TyConI (NewtypeD _ _ _ _ (RecC constructor recordFields) _) ->
+      pure (constructor, recordFields)
     _ ->
       fail
-        ( "mkDeps "
-            <> show tyName
-            <> ": "
-            <> "expected a single-constructor record"
+        ( "deriveDependencies "
+            <> show typeName
+            <> ": expected a single-constructor record"
         )
-  slots <- either fail pure (deriveSlots [(nameBase fn, ty) | (fn, _strictness, ty) <- fields])
-  let tyBase = nameBase tyName
-  prefix <- case stripSuffix "Dep" tyBase of
-    Nothing -> fail ("mkDeps " <> tyBase <> ": dependency records must be named XyzDep")
-    Just p -> pure (lowerFirst p)
-  let smartName = mkName (prefix ++ "Deps")
-      sigTy =
+  slots <-
+    either
+      fail
+      pure
+      (deriveSlots (map (\(fieldName, _strictness, fieldType) -> (nameBase fieldName, fieldType)) fields))
+  argNames <-
+    traverse
+      (\index -> newName ("ref" ++ show (index :: Int)))
+      [0 .. length slots - 1]
+  dependenciesMap <- newName "dependenciesMap"
+  let typeBase = nameBase typeName
+      smartName = mkName (lowerFirst typeBase)
+      signatureType =
         foldr
-          ((AppT . AppT ArrowT . AppT (ConT ''NodeRef)) . snd)
-          (AppT (ConT ''Deps) (ConT tyName))
+          ((AppT . AppT ArrowT . AppT (ConT ''BrickRef)) . snd)
+          (AppT (ConT ''Dependencies) (ConT typeName))
           slots
-      argNames = [mkName ("a" ++ show i) | (i, _) <- zip [0 :: Int ..] slots]
       smartBody =
         LamE (map VarP argNames) $
-          AppE (VarE 'mkDepsUnchecked) $
+          AppE (VarE 'mkDependenciesUnchecked) $
             ListE
-              [ TupE
-                  [ Just (AppE (VarE 'mkText) (LitE (StringL slot)))
-                  , Just (AppE (VarE 'edgeOf) (VarE a))
-                  ]
-              | ((slot, _ty), a) <- zip slots argNames
-              ]
-      m = mkName "m0"
-      fieldAtExp slot ty =
+              ( zipWith
+                  ( \(slot, _fieldType) argName ->
+                      TupE
+                        [ Just (AppE (VarE 'mkText) (LitE (StringL slot)))
+                        , Just (AppE (VarE 'mortarOf) (VarE argName))
+                        ]
+                  )
+                  slots
+                  argNames
+              )
+      fieldAtExpression slot fieldType =
         AppE
-          (AppE (AppTypeE (VarE 'fieldAt) ty) (AppE (VarE 'mkText) (LitE (StringL slot))))
-          (VarE m)
-      fieldExps' = [fieldAtExp slot ty | (slot, ty) <- slots]
-      buildBody = LamE [VarP m] $
-        case fieldExps' of
-          [] -> AppE (VarE 'pure) (ConE ctorName)
-          (fe0 : fes) ->
-            foldl
-              (\acc fe -> InfixE (Just acc) (VarE '(<*>)) (Just fe))
-              (InfixE (Just (ConE ctorName)) (VarE '(<$>)) (Just fe0))
-              fes
-      slotEntry (slot, ty) =
+          ( AppE
+              (AppTypeE (VarE 'fieldAt) fieldType)
+              (AppE (VarE 'mkText) (LitE (StringL slot)))
+          )
+          (VarE dependenciesMap)
+      buildBody =
+        LamE [VarP dependenciesMap] $
+          case map (uncurry fieldAtExpression) slots of
+            [] -> AppE (VarE 'pure) (ConE constructorName)
+            (firstExpression : restExpressions) ->
+              foldl
+                ( \accumulator expression ->
+                    InfixE (Just accumulator) (VarE '(<*>)) (Just expression)
+                )
+                (InfixE (Just (ConE constructorName)) (VarE '(<$>)) (Just firstExpression))
+                restExpressions
+      slotEntry (slot, fieldType) =
         TupE
           [ Just (AppE (VarE 'mkText) (LitE (StringL slot)))
-          , Just (AppE (VarE 'someRep) (SigE (ConE 'Proxy) (AppT (ConT ''Proxy) ty)))
+          , Just
+              ( AppE
+                  (VarE 'someRep)
+                  (SigE (ConE 'Proxy) (AppT (ConT ''Proxy) fieldType))
+              )
           ]
-      inst =
+      instanceDec =
         InstanceD
           Nothing
           []
-          (AppT (ConT ''DepSpec) (ConT tyName))
-          [ FunD 'depFields [Clause [WildP] (NormalB (ListE (map slotEntry slots))) []]
-          , FunD 'buildDeps [Clause [] (NormalB buildBody) []]
+          (AppT (ConT ''HasDependencies) (ConT typeName))
+          [ FunD
+              'dependencyFields
+              [Clause [WildP] (NormalB (ListE (map slotEntry slots))) []]
+          , FunD 'buildDependencies [Clause [] (NormalB buildBody) []]
           ]
   pure
-    [ SigD smartName sigTy
+    [ SigD smartName signatureType
     , FunD smartName [Clause [] (NormalB smartBody) []]
-    , inst
+    , instanceDec
     ]
 
 deriveSlots :: [(String, b)] -> Either String [(String, b)]
@@ -89,36 +105,30 @@ deriveSlots fields = do
   prefix <- case common of
     [] ->
       Left
-        ( "mkDeps: no common CamelCase prefix across fields "
+        ( "deriveDependencies: no common CamelCase prefix across fields "
             <> unwords (map fst fields)
         )
     _ -> Right (maximumBy (comparing length) common)
-  slots <- traverse (\(nm, ty) -> pure (lowerFirst (drop (length prefix) nm), ty)) fields
-  case [s | s <- map fst slots, length (filter ((== s) . fst) slots) > 1] of
-    (d : _) -> Left ("mkDeps: derived slot names collide on " <> d)
-    [] -> Right slots
+  let slots =
+        map
+          (\(fieldName, fieldType) -> (lowerFirst (drop (length prefix) fieldName), fieldType))
+          fields
+      slotNames = map fst slots
+  case find (\slotName -> length (filter (== slotName) slotNames) > 1) slotNames of
+    Just slotName -> Left ("deriveDependencies: derived slot names collide on " <> slotName)
+    Nothing -> Right slots
   where
-    candidatesOf (nm, _) =
-      let cs =
-            [ take i nm
-            | i <- [1 .. length nm - 1]
-            , isLower (nm !! (i - 1))
-            , isUpper (nm !! i)
-            ]
-       in if null cs
-            then Left ("mkDeps: cannot derive a slot for field " <> nm <> " (expected a prefix like \"xxYyy\")")
-            else Right cs
-
---------------------------------------------------------------------------------
--- helpers
---------------------------------------------------------------------------------
-
-lowerFirst :: String -> String
-lowerFirst (c : cs) = toLower c : cs
-lowerFirst [] = []
-
-stripSuffix :: String -> String -> Maybe String
-stripSuffix suffix s =
-  let n = length suffix
-      (front, back) = splitAt (length s - n) s
-   in if back == suffix && not (null front) then Just front else Nothing
+    candidatesOf (fieldName, _) =
+      let boundaries =
+            filter
+              (\index -> isLower (fieldName !! (index - 1)) && isUpper (fieldName !! index))
+              [1 .. length fieldName - 1]
+          candidates = map (`take` fieldName) boundaries
+       in if null candidates
+            then
+              Left
+                ( "deriveDependencies: cannot derive a slot for field "
+                    <> fieldName
+                    <> " (expected a prefix like \"xxYyy\")"
+                )
+            else Right candidates
