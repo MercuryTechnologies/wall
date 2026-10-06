@@ -13,7 +13,7 @@ import System.IO (hPutStrLn, stderr)
 
 import Wall.Blueprint (Blueprint)
 import Wall.Load (loadBlueprint)
-import Wall.Registry (MoldRegistry, catalogOf)
+import Wall.Registry (BrickRegistry, catalogOf)
 import Wall.Template (spliceFill, templateOf)
 
 data Command
@@ -23,7 +23,7 @@ data Command
   | CommandSplice FilePath FilePath
   | CommandLint FilePath
 
-wallMain :: MoldRegistry -> IO ()
+wallMain :: BrickRegistry -> IO ()
 wallMain registry = execParser commandInfo >>= run
   where
     commandInfo =
@@ -54,7 +54,7 @@ wallMain registry = execParser commandInfo >>= run
           Left errors -> do
             for_ errors (TIO.hPutStrLn stderr)
             exitFailure
-          Right _bricks -> putStrLn "ok"
+          Right _loaded -> putStrLn "ok"
     printError message = do
       hPutStrLn stderr message
       exitFailure
@@ -70,7 +70,7 @@ commandParser =
   hsubparser
     ( command
         "catalog"
-        (info (pure CommandCatalog) (progDesc "print the mold catalog as JSON"))
+        (info (pure CommandCatalog) (progDesc "print the brick catalog as JSON"))
         <> command
           "graph"
           (info (CommandGraph <$> blueprintArgument) (progDesc "print a blueprint as normalized JSON"))
@@ -85,7 +85,7 @@ commandParser =
           )
         <> command
           "lint"
-          (info (CommandLint <$> blueprintArgument) (progDesc "validate a blueprint against the mold catalog"))
+          (info (CommandLint <$> blueprintArgument) (progDesc "validate a blueprint against the brick catalog"))
     )
 
 blueprintArgument :: Parser FilePath

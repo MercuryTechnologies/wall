@@ -12,11 +12,11 @@ library
   exposed-modules:
       Wall
       Wall.Blueprint
+      Wall.Brick
       Wall.Cli
       Wall.Dependencies
       Wall.Json
       Wall.Load
-      Wall.Mold
       Wall.Registry
       Wall.Template
       Wall.TH

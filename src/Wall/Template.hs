@@ -13,7 +13,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 
-import Wall.Blueprint (Blueprint (..), Brick (..))
+import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
 
 data TemplateField = TemplateField
@@ -39,14 +39,14 @@ templateOf blueprint =
     , templateFields =
         Map.fromList
           ( map
-              ( \brick ->
-                  ( brickId brick
+              ( \laid ->
+                  ( laidId laid
                   , Map.map
                       (\value -> TemplateField (jsonKind value) (Just value))
-                      (valueToMap (brickInputs brick))
+                      (valueToMap (laidInputs laid))
                   )
               )
-              (blueprintBricks blueprint)
+              (blueprintLaid blueprint)
           )
     }
 
@@ -56,22 +56,22 @@ templateShape template = Map.map (Map.map templateFieldType) (templateFields tem
 spliceFill :: Blueprint -> Value -> Either Text Blueprint
 spliceFill blueprint filled = do
   fills <- asObject "fill file" filled
-  let brickIds = map brickId (blueprintBricks blueprint)
+  let laidIds = map laidId (blueprintLaid blueprint)
   for_ (Map.keys fills) $ \identifier ->
-    unless (identifier `elem` brickIds) $
+    unless (identifier `elem` laidIds) $
       Left ("unknown brick id in fill: " <> identifier)
-  splicedBricks <- mapM (spliceBrick fills) (blueprintBricks blueprint)
-  pure blueprint {blueprintBricks = splicedBricks}
+  splicedLaid <- mapM (spliceLaid fills) (blueprintLaid blueprint)
+  pure blueprint {blueprintLaid = splicedLaid}
   where
-    spliceBrick fills brick = case Map.lookup (brickId brick) fills of
-      Nothing -> Right brick
+    spliceLaid fills laid = case Map.lookup (laidId laid) fills of
+      Nothing -> Right laid
       Just fillValue -> do
-        fieldMap <- asObject ("brick " <> brickId brick) fillValue
-        let current = valueToMap (brickInputs brick)
+        fieldMap <- asObject ("brick " <> laidId laid) fillValue
+        let current = valueToMap (laidInputs laid)
         for_ (Map.keys fieldMap) $ \fieldKey ->
           unless (Map.member fieldKey current) $
-            Left ("brick " <> brickId brick <> ": unknown field " <> fieldKey)
-        pure brick {brickInputs = mapToValue (fieldMap `Map.union` current)}
+            Left ("brick " <> laidId laid <> ": unknown field " <> fieldKey)
+        pure laid {laidInputs = mapToValue (fieldMap `Map.union` current)}
 
 asObject :: Text -> Value -> Either Text (Map Text Value)
 asObject what value@(Object _) = Right (valueToMap value)

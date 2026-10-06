@@ -1,5 +1,5 @@
 module Wall.Load (
-  LoadedBrick (..),
+  Loaded (..),
   loadBlueprint,
 ) where
 
@@ -14,13 +14,13 @@ import Data.Text qualified as T
 import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep)
 
-import Wall.Blueprint (Blueprint (..), Brick (..))
+import Wall.Blueprint (Blueprint (..), Laid (..))
+import Wall.Brick (Brick, BrickKey (..))
 import Wall.Dependencies (BrickId (..), HasDependencies)
-import Wall.Mold (Mold, MoldKey (..))
-import Wall.Registry (MoldRegistry, SomeMold (..), moldDependencyFields, typeName)
+import Wall.Registry (BrickRegistry, SomeBrick (..), brickDependencyFields, typeName)
 import Wall.Validation (Validation, failure, getValidation, valid, validates)
 
-data LoadedBrick
+data Loaded
   = forall i d e c o.
   ( Typeable i
   , Typeable o
@@ -28,82 +28,82 @@ data LoadedBrick
   , FromJSON i
   , HasDependencies d
   ) =>
-  LoadedBrick
-  { loadedBrickId :: Text
-  , loadedBrickMold :: Mold i d e c o
-  , loadedBrickInput :: i
-  , loadedBrickDependencies :: Map Text BrickId
+  Loaded
+  { loadedId :: Text
+  , loadedBrick :: Brick i d e c o
+  , loadedInput :: i
+  , loadedDependencies :: Map Text BrickId
   }
 
-loadBlueprint :: MoldRegistry -> Value -> Either (NonEmpty Text) [LoadedBrick]
+loadBlueprint :: BrickRegistry -> Value -> Either (NonEmpty Text) [Loaded]
 loadBlueprint registry value = case fromJSON value of
   Error err -> Left ("invalid blueprint: " <> T.pack err :| [])
   Success blueprint -> getValidation (validateBlueprint registry blueprint)
 
-validateBlueprint :: MoldRegistry -> Blueprint -> Validation (NonEmpty Text) [LoadedBrick]
+validateBlueprint :: BrickRegistry -> Blueprint -> Validation (NonEmpty Text) [Loaded]
 validateBlueprint registry blueprint =
   traverse
-    (checkBrick registry outputReps positions)
-    (zip [0 :: Int ..] (blueprintBricks blueprint))
+    (checkLaid registry outputReps positions)
+    (zip [0 :: Int ..] (blueprintLaid blueprint))
   where
     outputReps =
       Map.fromList
         ( mapMaybe
-            ( \brick -> case Map.lookup (brickMold brick) registry of
-                Just (SomeMold _ _ outputRep) -> Just (brickId brick, outputRep)
+            ( \laid -> case Map.lookup (laidBrick laid) registry of
+                Just (SomeBrick _ _ outputRep) -> Just (laidId laid, outputRep)
                 Nothing -> Nothing
             )
-            (blueprintBricks blueprint)
+            (blueprintLaid blueprint)
         )
     positions =
-      Map.fromList (zip (map brickId (blueprintBricks blueprint)) [0 :: Int ..])
+      Map.fromList (zip (map laidId (blueprintLaid blueprint)) [0 :: Int ..])
 
-checkBrick ::
-  MoldRegistry ->
+checkLaid ::
+  BrickRegistry ->
   Map Text SomeTypeRep ->
   Map Text Int ->
-  (Int, Brick) ->
-  Validation (NonEmpty Text) LoadedBrick
-checkBrick registry outputReps positions (index, brick) =
-  case Map.lookup (brickMold brick) registry of
+  (Int, Laid) ->
+  Validation (NonEmpty Text) Loaded
+checkLaid registry outputReps positions (index, laid) =
+  case Map.lookup (laidBrick laid) registry of
     Nothing ->
       failure
-        ("brick " <> brickId brick <> ": unknown mold " <> moldKeyText (brickMold brick))
-    Just (SomeMold mold _example _outputRep) ->
-      let input = validates $ case fromJSON (brickInputs brick) of
+        ("laid " <> laidId laid <> ": unknown brick " <> brickKeyText (laidBrick laid))
+    Just (SomeBrick brick _example _outputRep) ->
+      let input = validates $ case fromJSON (laidInputs laid) of
             Error err ->
-              Left ("brick " <> brickId brick <> ": invalid inputs: " <> T.pack err)
+              Left ("laid " <> laidId laid <> ": invalid inputs: " <> T.pack err)
             Success parsedInput -> Right parsedInput
-          expected = Map.fromList (moldDependencyFields mold)
-          provided = brickDependencies brick
+          expected = Map.fromList (brickDependencyFields brick)
+          provided = laidDependencies laid
           missing =
             filter (\slot -> not (Map.member slot provided)) (Map.keys expected)
           missingErrs =
             for_ missing $ \slot ->
-              failure (brickId brick <> " dependencies." <> slot <> ": missing")
+              failure (laidId laid <> " dependencies." <> slot <> ": missing")
           wired =
             Map.traverseWithKey
-              (checkEdge index (brickId brick) expected outputReps positions)
+              (checkEdge index (laidId laid) expected outputReps positions)
               provided
        in ( \parsedInput () wiring ->
-              LoadedBrick
-                { loadedBrickId = brickId brick
-                , loadedBrickMold = mold
-                , loadedBrickInput = parsedInput
-                , loadedBrickDependencies = wiring
+              Loaded
+                { loadedId = laidId laid
+                , loadedBrick = brick
+                , loadedInput = parsedInput
+                , loadedDependencies = wiring
                 }
           )
             <$> input
             <*> missingErrs
             <*> wired
   where
-    checkEdge index brickIdentifier expected outputReps positions slot target =
+    checkEdge index laidIdentifier expected outputReps positions slot target =
       BrickId target <$ (checkSlot *> checkOrder *> checkType)
       where
         checkSlot = case Map.lookup slot expected of
           Nothing ->
             failure
-              ( brickIdentifier
+              ( laidIdentifier
                   <> " dependencies."
                   <> slot
                   <> ": unknown slot (valid: "
@@ -114,12 +114,12 @@ checkBrick registry outputReps positions (index, brick) =
         checkOrder = case Map.lookup target positions of
           Nothing ->
             failure
-              (brickIdentifier <> " dependencies." <> slot <> ": unknown brick " <> target)
+              (laidIdentifier <> " dependencies." <> slot <> ": unknown brick " <> target)
           Just targetPosition ->
             if targetPosition >= index
               then
                 failure
-                  ( brickIdentifier
+                  ( laidIdentifier
                       <> " dependencies."
                       <> slot
                       <> ": must reference an earlier brick, "
@@ -135,7 +135,7 @@ checkBrick registry outputReps positions (index, brick) =
                   if wantRep /= actualRep
                     then
                       failure
-                        ( brickIdentifier
+                        ( laidIdentifier
                             <> " dependencies."
                             <> slot
                             <> ": expected "

@@ -8,12 +8,12 @@ import Wall.Fixture
 
 spec :: Spec
 spec =
-  describe "registerMold" $ do
+  describe "registerBrick" $ do
     it "rejects duplicate keys" $
       evaluate
-        ( registerMold
+        ( registerBrick
             user
             (UserInput "Syd Barrett" "syd@pinkfloyd.test")
-            (registerMold user (UserInput "Syd Barrett" "syd@pinkfloyd.test") emptyMolds)
+            (registerBrick user (UserInput "Syd Barrett" "syd@pinkfloyd.test") emptyBricks)
         )
         `shouldThrow` anyErrorCall

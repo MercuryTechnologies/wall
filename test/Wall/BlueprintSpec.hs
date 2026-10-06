@@ -14,25 +14,25 @@ spec = do
   describe "graphOf" $ do
     it "records bricks in lay order with wired dependencies" $ do
       let blueprint = graphOf "the-wall" seedPost
-      blueprintBricks blueprint
-        `shouldBe` [ Brick
+      blueprintLaid blueprint
+        `shouldBe` [ Laid
                        "b0"
-                       (moldKey user)
+                       (brickKey user)
                        (object ["fullName" .= ("Roger Waters" :: Text), "email" .= ("roger@pinkfloyd.test" :: Text)])
                        Map.empty
-                   , Brick
+                   , Laid
                        "b1"
-                       (moldKey user)
+                       (brickKey user)
                        (object ["fullName" .= ("David Gilmour" :: Text), "email" .= ("david@pinkfloyd.test" :: Text)])
                        Map.empty
-                   , Brick
+                   , Laid
                        "b2"
-                       (moldKey team)
+                       (brickKey team)
                        (object ["teamName" .= ("Pink Floyd" :: Text)])
                        (Map.fromList [("admin", "b0"), ("member", "b1")])
-                   , Brick
+                   , Laid
                        "b3"
-                       (moldKey post)
+                       (brickKey post)
                        ( object
                            [ "title" .= ("Another Brick in the Wall, Part II" :: Text)
                            , "body" .= ("We don't need no education" :: Text)
@@ -46,18 +46,18 @@ spec = do
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
             pure ()
-      length (blueprintBricks blueprint) `shouldBe` 1
+      length (blueprintLaid blueprint) `shouldBe` 1
 
     it "goodbye blue sky: ensure errors on conflicting inputs with the same unique key" $ do
       let blueprint = graphOf "goodbye-blue-sky" $ do
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
             _ <- ensure user (UserInput "Syd Barrett" "roger@pinkfloyd.test") noDependencies
             pure ()
-      evaluate (length (blueprintBricks blueprint)) `shouldThrow` anyErrorCall
+      evaluate (length (blueprintLaid blueprint)) `shouldThrow` anyErrorCall
 
     it "one of my turns: distinct unique keys create distinct bricks" $ do
       let blueprint = graphOf "one-of-my-turns" $ do
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
             _ <- ensure user (UserInput "David Gilmour" "david@pinkfloyd.test") noDependencies
             pure ()
-      length (blueprintBricks blueprint) `shouldBe` 2
+      length (blueprintLaid blueprint) `shouldBe` 2

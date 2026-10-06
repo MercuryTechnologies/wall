@@ -1,9 +1,9 @@
 module Wall.Registry (
-  SomeMold (..),
-  MoldRegistry,
-  emptyMolds,
-  registerMold,
-  moldDependencyFields,
+  SomeBrick (..),
+  BrickRegistry,
+  emptyBricks,
+  registerBrick,
+  brickDependencyFields,
   Catalog (..),
   CatalogEntry (..),
   catalogOf,
@@ -21,11 +21,11 @@ import Data.Text qualified as T
 import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep (..), TypeRep, someTypeRepTyCon, tyConName, typeRep)
 
+import Wall.Brick (Brick (..), BrickKey (..))
 import Wall.Dependencies (HasDependencies (..))
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
-import Wall.Mold (Mold (..), MoldKey (..))
 
-data SomeMold
+data SomeBrick
   = forall i d e c o.
     ( Typeable i
     , Typeable o
@@ -33,17 +33,17 @@ data SomeMold
     , FromJSON i
     , HasDependencies d
     ) =>
-    SomeMold
-      (Mold i d e c o)
+    SomeBrick
+      (Brick i d e c o)
       Value
       SomeTypeRep
 
-type MoldRegistry = Map MoldKey SomeMold
+type BrickRegistry = Map BrickKey SomeBrick
 
-emptyMolds :: MoldRegistry
-emptyMolds = Map.empty
+emptyBricks :: BrickRegistry
+emptyBricks = Map.empty
 
-registerMold ::
+registerBrick ::
   forall i d e c o.
   ( Typeable i
   , Typeable o
@@ -51,21 +51,21 @@ registerMold ::
   , FromJSON i
   , HasDependencies d
   ) =>
-  Mold i d e c o -> i -> MoldRegistry -> MoldRegistry
-registerMold mold example registry = case Map.lookup moldIdentifier registry of
+  Brick i d e c o -> i -> BrickRegistry -> BrickRegistry
+registerBrick brick example registry = case Map.lookup brickIdentifier registry of
   Just _ ->
     error
-      ("registerMold: duplicate mold key " <> T.unpack (moldKeyText moldIdentifier))
+      ("registerBrick: duplicate brick key " <> T.unpack (brickKeyText brickIdentifier))
   Nothing ->
     Map.insert
-      moldIdentifier
-      (SomeMold mold (toJSON example) (SomeTypeRep (typeRep :: TypeRep o)))
+      brickIdentifier
+      (SomeBrick brick (toJSON example) (SomeTypeRep (typeRep :: TypeRep o)))
       registry
   where
-    moldIdentifier = moldKey mold
+    brickIdentifier = brickKey brick
 
-moldDependencyFields :: forall d i e c o. (HasDependencies d) => Mold i d e c o -> [(Text, SomeTypeRep)]
-moldDependencyFields _ = dependencyFields (Proxy @d)
+brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c o -> [(Text, SomeTypeRep)]
+brickDependencyFields _ = dependencyFields (Proxy @d)
 
 typeName :: SomeTypeRep -> Text
 typeName typeRepresentation = T.pack (tyConName (someTypeRepTyCon typeRepresentation))
@@ -77,7 +77,7 @@ inputSkeleton example =
     $ valueToMap example
 
 data CatalogEntry = CatalogEntry
-  { catalogEntryMold :: MoldKey
+  { catalogEntryBrick :: BrickKey
   , catalogEntryDescription :: Text
   , catalogEntryInput :: Value
   , catalogEntryDependencies :: Map Text Text
@@ -86,7 +86,7 @@ data CatalogEntry = CatalogEntry
   deriving stock (Show, Eq)
 
 newtype Catalog = Catalog
-  { catalogMolds :: [CatalogEntry]
+  { catalogBricks :: [CatalogEntry]
   }
   deriving stock (Show, Eq)
 
@@ -94,16 +94,16 @@ $(deriveJsonWith "catalogEntry" ''CatalogEntry)
 
 $(deriveJsonWith "catalog" ''Catalog)
 
-catalogOf :: MoldRegistry -> Catalog
-catalogOf registry = Catalog {catalogMolds = map entry (Map.toList registry)}
+catalogOf :: BrickRegistry -> Catalog
+catalogOf registry = Catalog {catalogBricks = map entry (Map.toList registry)}
   where
-    entry :: (MoldKey, SomeMold) -> CatalogEntry
-    entry (_, SomeMold mold example outputRep) =
+    entry :: (BrickKey, SomeBrick) -> CatalogEntry
+    entry (_, SomeBrick brick example outputRep) =
       CatalogEntry
-        { catalogEntryMold = moldKey mold
-        , catalogEntryDescription = moldDescription mold
+        { catalogEntryBrick = brickKey brick
+        , catalogEntryDescription = brickDescription brick
         , catalogEntryInput = inputSkeleton example
         , catalogEntryDependencies =
-            Map.fromList (map (second typeName) (moldDependencyFields mold))
+            Map.fromList (map (second typeName) (brickDependencyFields brick))
         , catalogEntryOutput = typeName outputRep
         }

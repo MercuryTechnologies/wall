@@ -1,29 +1,29 @@
 module Wall.Blueprint (
   Blueprint (..),
-  Brick (..),
+  Laid (..),
 ) where
 
 import Data.Aeson (Value)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 
+import Wall.Brick (BrickKey)
 import Wall.Json (deriveJsonWith)
-import Wall.Mold (MoldKey)
 
 data Blueprint = Blueprint
   { blueprintName :: Text
-  , blueprintBricks :: [Brick]
+  , blueprintLaid :: [Laid]
   }
   deriving stock (Show, Eq)
 
-data Brick = Brick
-  { brickId :: Text
-  , brickMold :: MoldKey
-  , brickInputs :: Value
-  , brickDependencies :: Map Text Text
+data Laid = Laid
+  { laidId :: Text
+  , laidBrick :: BrickKey
+  , laidInputs :: Value
+  , laidDependencies :: Map Text Text
   }
   deriving stock (Show, Eq)
 
-$(deriveJsonWith "brick" ''Brick)
+$(deriveJsonWith "laid" ''Laid)
 
 $(deriveJsonWith "blueprint" ''Blueprint)

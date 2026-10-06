@@ -11,7 +11,7 @@ module Wall.Fixture (
   seedTeam,
   welcome,
   seedPost,
-  exampleMolds,
+  exampleBricks,
 ) where
 
 import Data.Text (Text)
@@ -38,16 +38,16 @@ data UserCapabilities m = UserCapabilities
   , readUser :: UserId -> m UserInput
   }
 
-user :: Mold UserInput () UserError UserCapabilities UserOutput
+user :: Brick UserInput () UserError UserCapabilities UserOutput
 user =
-  Mold
-    { moldKey = MoldKey "user"
-    , moldDescription = "Create a user"
-    , moldInputValidation = \input ->
+  Brick
+    { brickKey = BrickKey "user"
+    , brickDescription = "Create a user"
+    , brickInputValidation = \input ->
         check (T.isInfixOf "@" (email input)) (InvalidEmail (email input))
-    , moldValidation = \_ _ -> valid
-    , moldUniqueBy = \input -> Just (UniqueKey ("email:" <> email input))
-    , moldCreate = \capabilities input () -> createUser capabilities input
+    , brickValidation = \_ _ -> valid
+    , brickUniqueBy = \input -> Just (UniqueKey ("email:" <> email input))
+    , brickBuild = \capabilities input () -> createUser capabilities input
     }
 
 newtype TeamId = TeamId Text deriving stock (Show, Eq)
@@ -72,19 +72,19 @@ newtype TeamCapabilities m = TeamCapabilities
   { createTeam :: TeamInput -> UserId -> UserId -> m TeamOutput
   }
 
-team :: Mold TeamInput TeamDependencies TeamError TeamCapabilities TeamOutput
+team :: Brick TeamInput TeamDependencies TeamError TeamCapabilities TeamOutput
 team =
-  Mold
-    { moldKey = MoldKey "team"
-    , moldDescription = "Create a team with an admin and a member"
-    , moldInputValidation = \input ->
+  Brick
+    { brickKey = BrickKey "team"
+    , brickDescription = "Create a team with an admin and a member"
+    , brickInputValidation = \input ->
         check (teamName input /= "") TeamNameEmpty
-    , moldValidation = \_ dependencies ->
+    , brickValidation = \_ dependencies ->
         check
           (userId (teamDependenciesAdmin dependencies) /= userId (teamDependenciesMember dependencies))
           TeamNeedsTwoPeople
-    , moldUniqueBy = const Nothing
-    , moldCreate = \capabilities input dependencies ->
+    , brickUniqueBy = const Nothing
+    , brickBuild = \capabilities input dependencies ->
         createTeam
           capabilities
           input
@@ -117,16 +117,16 @@ newtype PostCapabilities m = PostCapabilities
   { createPost :: PostInput -> UserId -> TeamId -> m PostOutput
   }
 
-post :: Mold PostInput PostDependencies PostError PostCapabilities PostOutput
+post :: Brick PostInput PostDependencies PostError PostCapabilities PostOutput
 post =
-  Mold
-    { moldKey = MoldKey "post"
-    , moldDescription = "Create a post by an author in a team"
-    , moldInputValidation = \(PostInput postTitle _) ->
+  Brick
+    { brickKey = BrickKey "post"
+    , brickDescription = "Create a post by an author in a team"
+    , brickInputValidation = \(PostInput postTitle _) ->
         check (postTitle /= "") TitleEmpty
-    , moldValidation = \_ _ -> valid
-    , moldUniqueBy = const Nothing
-    , moldCreate = \capabilities input dependencies ->
+    , brickValidation = \_ _ -> valid
+    , brickUniqueBy = const Nothing
+    , brickBuild = \capabilities input dependencies ->
         createPost
           capabilities
           input
@@ -157,9 +157,9 @@ welcome Seeded {..} =
 seedPost :: Wall (BrickRef PostOutput)
 seedPost = seedTeam >>= welcome
 
-exampleMolds :: MoldRegistry
-exampleMolds =
-  registerMold post (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
-    . registerMold team (TeamInput "Publius Enigma")
-    . registerMold user (UserInput "Syd Barrett" "syd@pinkfloyd.test")
-    $ emptyMolds
+exampleBricks :: BrickRegistry
+exampleBricks =
+  registerBrick post (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
+    . registerBrick team (TeamInput "Publius Enigma")
+    . registerBrick user (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+    $ emptyBricks
