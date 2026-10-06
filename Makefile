@@ -11,7 +11,7 @@ format-haskell:
 	find src/ test/ -name "*.hs" -exec fourmolu -i {} +
 
 format-nix:
-	alejandra --quiet .
+	nixfmt .
 
 format: format-nix format-haskell
 

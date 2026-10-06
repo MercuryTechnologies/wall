@@ -1,4 +1,4 @@
-{pkgs, ...}:
+{ pkgs, ... }:
 pkgs.mkShell {
   inputsFrom = [
     (import ./wall.nix pkgs).env
@@ -10,7 +10,7 @@ pkgs.mkShell {
     haskellPackages.hpack
     haskellPackages.fourmolu
     haskellPackages.haskell-language-server
-    alejandra
+    nixfmt
   ];
   withHoogle = true;
   LANG = "en_US.utf8";

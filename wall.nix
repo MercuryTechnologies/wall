@@ -1,4 +1,5 @@
-{pkgs, ...}: let
-  haskell = pkgs.callPackage ./haskell.nix {};
+{ pkgs, ... }:
+let
+  haskell = pkgs.callPackage ./haskell.nix { };
 in
-  haskell.callCabal2nix "wall" ./. {}
+haskell.callCabal2nix "wall" ./. { }

@@ -11,8 +11,8 @@ import Language.Haskell.TH
 import Wall
 
 deriveDependencies :: Name -> Q [Dec]
-deriveDependencies typeName = do
-  info <- reify typeName
+deriveDependencies targetName = do
+  info <- reify targetName
   (constructorName, fields) <- case info of
     TyConI (DataD _ _ _ _ [RecC constructor recordFields] _) ->
       pure (constructor, recordFields)
@@ -21,7 +21,7 @@ deriveDependencies typeName = do
     _ ->
       fail
         ( "deriveDependencies "
-            <> show typeName
+            <> show targetName
             <> ": expected a single-constructor record"
         )
   slots <-
@@ -34,12 +34,12 @@ deriveDependencies typeName = do
       (\index -> newName ("ref" ++ show (index :: Int)))
       [0 .. length slots - 1]
   dependenciesMap <- newName "dependenciesMap"
-  let typeBase = nameBase typeName
+  let typeBase = nameBase targetName
       smartName = mkName (lowerFirst typeBase)
       signatureType =
         foldr
           ((AppT . AppT ArrowT . AppT (ConT ''BrickRef)) . snd)
-          (AppT (ConT ''Dependencies) (ConT typeName))
+          (AppT (ConT ''Dependencies) (ConT targetName))
           slots
       smartBody =
         LamE (map VarP argNames) $
@@ -86,7 +86,7 @@ deriveDependencies typeName = do
         InstanceD
           Nothing
           []
-          (AppT (ConT ''HasDependencies) (ConT typeName))
+          (AppT (ConT ''HasDependencies) (ConT targetName))
           [ FunD
               'dependencyFields
               [Clause [WildP] (NormalB (ListE (map slotEntry slots))) []]

@@ -61,6 +61,7 @@ test-suite wall-test
       Wall.Fixture
       Wall.LoadSpec
       Wall.RegistrySpec
+      Wall.RunLogSpec
       Wall.RunnerSpec
       Wall.TemplateSpec
       Paths_wall
@@ -86,6 +87,8 @@ test-suite wall-test
     , base >=4.7 && <5
     , bytestring
     , containers
+    , directory
+    , filepath
     , hspec
     , hspec-discover
     , optparse-applicative

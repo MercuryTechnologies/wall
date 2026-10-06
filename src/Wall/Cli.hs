@@ -1,19 +1,30 @@
 module Wall.Cli (
   wallMain,
+  RunPaths (..),
+  runPathsFor,
+  runCommand,
 ) where
 
+import Control.Monad (unless)
+import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Aeson (Result (..), Value, eitherDecode, encode, fromJSON)
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Foldable (for_)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (fromMaybe)
+import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Options.Applicative hiding (Failure, Success)
+import Options.Applicative hiding (Failure, Success, value)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
 
 import Wall.Blueprint (Blueprint)
 import Wall.Load (loadBlueprint)
 import Wall.Registry (BrickRegistry, catalogOf)
+import Wall.Runner (RunLog (..), RunReport (..), describeRunError, runBlueprint)
 import Wall.Template (spliceFill, templateOf)
 
 data Command
@@ -22,6 +33,34 @@ data Command
   | CommandTemplate FilePath
   | CommandSplice FilePath FilePath
   | CommandLint FilePath
+  | CommandRun FilePath (Maybe FilePath) (Maybe FilePath)
+
+data RunPaths = RunPaths
+  { runPathsLog :: FilePath
+  , runPathsPrefix :: FilePath
+  }
+  deriving stock (Show, Eq)
+
+runPathsFor :: FilePath -> Maybe FilePath -> Maybe FilePath -> RunPaths
+runPathsFor file logPath prefixPath =
+  RunPaths
+    { runPathsLog = fromMaybe (file <> ".runlog.json") logPath
+    , runPathsPrefix = fromMaybe (file <> ".prefix.wall") prefixPath
+    }
+
+runCommand :: BrickRegistry -> FilePath -> RunPaths -> IO Bool
+runCommand registry file RunPaths {runPathsLog, runPathsPrefix} = do
+  outcome <- runExceptT $ do
+    raw <- liftIO (BL.readFile file)
+    value <- except (first (\err -> T.pack ("invalid blueprint: " ++ err) :| []) (eitherDecode raw))
+    RunReport {reportLog, reportPrefix} <- ExceptT (runBlueprint registry value)
+    liftIO (BL.writeFile runPathsLog (encode reportLog))
+    for_ (runLogFailure reportLog) $ \failure -> do
+      liftIO (for_ reportPrefix (BL.writeFile runPathsPrefix . encode))
+      throwE (describeRunError failure :| [])
+  case outcome of
+    Left errors -> for_ errors (TIO.hPutStrLn stderr) >> pure False
+    Right () -> putStrLn "ok" >> pure True
 
 wallMain :: BrickRegistry -> IO ()
 wallMain registry = execParser commandInfo >>= run
@@ -55,6 +94,9 @@ wallMain registry = execParser commandInfo >>= run
             for_ errors (TIO.hPutStrLn stderr)
             exitFailure
           Right _loaded -> putStrLn "ok"
+      CommandRun file logPath prefixPath -> do
+        succeeded <- runCommand registry file (runPathsFor file logPath prefixPath)
+        unless succeeded exitFailure
     printError message = do
       hPutStrLn stderr message
       exitFailure
@@ -86,6 +128,16 @@ commandParser =
         <> command
           "lint"
           (info (CommandLint <$> blueprintArgument) (progDesc "validate a blueprint against the brick catalog"))
+        <> command
+          "run"
+          ( info
+              ( CommandRun
+                  <$> blueprintArgument
+                  <*> optional (strOption (long "log" <> metavar "FILE" <> help "run log destination (default BLUEPRINT.runlog.json)"))
+                  <*> optional (strOption (long "prefix" <> metavar "FILE" <> help "committed prefix destination on failure (default BLUEPRINT.prefix.wall)"))
+              )
+              (progDesc "execute a blueprint and write a run log")
+          )
     )
 
 blueprintArgument :: Parser FilePath
