@@ -39,6 +39,8 @@ tests:
     source-dirs: test
     dependencies:
     - wall
+    - directory
+    - filepath
     - hspec
     - hspec-discover
     - template-haskell

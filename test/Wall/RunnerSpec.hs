@@ -1,7 +1,7 @@
 module Wall.RunnerSpec (spec) where
 
 import Data.Aeson (object, toJSON, (.=))
-import Data.IORef (IORef, newIORef, readIORef)
+import Data.IORef (newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)

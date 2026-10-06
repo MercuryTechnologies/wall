@@ -1,6 +1,5 @@
 module Wall.DependenciesSpec (spec) where
 
-import Data.Proxy (Proxy (..))
 import Test.Hspec
 
 import Wall
