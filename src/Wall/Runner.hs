@@ -12,7 +12,7 @@ module Wall.Runner (
 ) where
 
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.Trans.Except (except, runExceptT, throwE, withExceptT)
+import Control.Monad.Trans.Except (except, runExceptT, withExceptT)
 import Data.Aeson (Result (..), ToJSON (..), Value, encode, fromJSON, object, (.=))
 import Data.Dynamic (Dynamic, toDyn)
 import Data.List.NonEmpty (NonEmpty)
@@ -24,8 +24,8 @@ import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
 
 import Wall.Blueprint (Blueprint (..), Laid (..))
-import Wall.Brick (Brick (..), BrickKey (..), UniqueKey (..))
-import Wall.Dependencies (BrickId (..), DependencyError (..), HasDependencies (..))
+import Wall.Brick (Brick (..), BrickKey (..))
+import Wall.Dependencies (BrickId (..), DependencyError (..), HasDependencies (..), SlotArity (..))
 import Wall.Load (Loaded (..), loadBlueprint)
 import Wall.Registry (BrickRegistry)
 import Wall.Validation (getValidation)
@@ -40,7 +40,6 @@ data RunError = RunError
 data RunCause
   = RunCauseDependency DependencyError
   | RunCauseValidation (NonEmpty Value)
-  | RunCauseUniqueConflict UniqueKey BrickId Value Value
   | RunCauseBrick Value
   deriving stock (Show, Eq)
 
@@ -64,16 +63,15 @@ instance ToJSON RunCause where
         , "expected" .= show expected
         , "actual" .= show actual
         ]
+    RunCauseDependency (SlotArityMismatch slot expected) ->
+      object
+        [ "kind" .= ("dependency" :: Text)
+        , "problem" .= ("slot arity mismatch" :: Text)
+        , "slot" .= slot
+        , "expected" .= arityText expected
+        ]
     RunCauseValidation errors ->
       object ["kind" .= ("validation" :: Text), "errors" .= errors]
-    RunCauseUniqueConflict uniqueKey existingId existingInput conflictingInput ->
-      object
-        [ "kind" .= ("unique conflict" :: Text)
-        , "uniqueKey" .= uniqueKeyText uniqueKey
-        , "existingId" .= brickIdText existingId
-        , "existingInput" .= existingInput
-        , "conflictingInput" .= conflictingInput
-        ]
     RunCauseBrick cause ->
       object ["kind" .= ("brick" :: Text), "error" .= cause]
 
@@ -84,11 +82,16 @@ describeRunError RunError {runErrorId, runErrorBrick, runErrorCause} =
     describeCause = \case
       RunCauseDependency (MissingSlot slot) -> "missing dependency slot " <> slot
       RunCauseDependency (SlotTypeMismatch slot _ _) -> "dependency slot " <> slot <> " has the wrong type"
+      RunCauseDependency (SlotArityMismatch slot expected) ->
+        "dependency slot " <> slot <> " expected " <> arityText expected
       RunCauseValidation errors -> "validation failed: " <> compact (toJSON errors)
-      RunCauseUniqueConflict uniqueKey existingId _ _ ->
-        "unique key " <> uniqueKeyText uniqueKey <> " already used by " <> brickIdText existingId <> " with different inputs"
       RunCauseBrick cause -> "brick failed: " <> compact cause
     compact = TL.toStrict . TLE.decodeUtf8 . encode
+
+arityText :: SlotArity -> Text
+arityText = \case
+  SlotOne -> "one brick"
+  SlotMany -> "a list of bricks"
 
 data RunRecord = RunRecord
   { recordId :: Text
@@ -167,12 +170,11 @@ data RunnerOutput = RunnerOutput
 
 data RunnerState = RunnerState
   { runnerOutputs :: Map BrickId RunnerOutput
-  , runnerUniques :: Map (BrickKey, UniqueKey) (BrickId, Value, RunnerOutput)
   , runnerRecords :: [RunRecord]
   }
 
 runLoaded :: [Loaded] -> IO RunOutcome
-runLoaded = go (RunnerState Map.empty Map.empty [])
+runLoaded = go (RunnerState Map.empty [])
   where
     go state [] = pure (RunOutcome (reverse (runnerRecords state)) Nothing)
     go state (loaded : rest) =
@@ -183,42 +185,28 @@ runLoaded = go (RunnerState Map.empty Map.empty [])
 
 runBrick :: RunnerState -> Loaded -> IO (Either RunError RunnerState)
 runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, loadedCreateIO} =
-  runExceptT $ case existingUnique of
-    Just (uniqueKey, existingId, storedInputs, output)
-      | storedInputs == toJSON loadedInput ->
-          pure (record output state)
-      | otherwise ->
-          throwE
-            ( runError
-                (RunCauseUniqueConflict uniqueKey existingId storedInputs (toJSON loadedInput))
-            )
-    Nothing -> do
-      dynamics <- orFail RunCauseDependency (Map.traverseWithKey resolveSlot loadedDependencies)
-      wired <- orFail RunCauseDependency (buildDependencies dynamics)
-      orFail
-        (RunCauseValidation . fmap toJSON)
-        (getValidation (brickValidation loadedBrick loadedInput wired))
-      built <- liftIO (loadedCreateIO loadedInput wired)
-      output <- orFail (RunCauseBrick . toJSON) built
-      pure (commitFresh (RunnerOutput (toJSON output) (toDyn output)))
+  runExceptT $ do
+    dynamics <- orFail RunCauseDependency (Map.traverseWithKey resolveSlot loadedDependencies)
+    dependencies <- orFail RunCauseDependency (buildDependencies dynamics)
+    orFail
+      (RunCauseValidation . fmap toJSON)
+      (getValidation (brickValidation loadedBrick loadedInput dependencies))
+    built <- liftIO (loadedCreateIO loadedInput dependencies)
+    output <- orFail (RunCauseBrick . toJSON) built
+    pure (record (RunnerOutput (toJSON output) (toDyn output)))
   where
     runError = RunError loadedId (brickKey loadedBrick)
 
     orFail cause = withExceptT (runError . cause) . except
 
-    existingUnique = do
-      uniqueKey <- brickUniqueBy loadedBrick loadedInput
-      (existingId, storedInputs, output) <-
-        Map.lookup (brickKey loadedBrick, uniqueKey) (runnerUniques state)
-      pure (uniqueKey, existingId, storedInputs, output)
+    resolveSlot slot =
+      traverse $ \target -> case Map.lookup target (runnerOutputs state) of
+        Nothing -> Left (MissingSlot slot)
+        Just found -> Right (runnerOutputDynamic found)
 
-    resolveSlot slot target = case Map.lookup target (runnerOutputs state) of
-      Nothing -> Left (MissingSlot slot)
-      Just found -> Right (runnerOutputDynamic found)
-
-    record output current =
-      current
-        { runnerOutputs = Map.insert (BrickId loadedId) output (runnerOutputs current)
+    record output =
+      state
+        { runnerOutputs = Map.insert (BrickId loadedId) output (runnerOutputs state)
         , runnerRecords =
             RunRecord
               { recordId = loadedId
@@ -226,18 +214,5 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
               , recordInput = toJSON loadedInput
               , recordOutput = runnerOutputValue output
               }
-              : runnerRecords current
+              : runnerRecords state
         }
-
-    commitFresh output =
-      record
-        output
-        state
-          { runnerUniques = case brickUniqueBy loadedBrick loadedInput of
-              Nothing -> runnerUniques state
-              Just uniqueKey ->
-                Map.insert
-                  (brickKey loadedBrick, uniqueKey)
-                  (BrickId loadedId, toJSON loadedInput, output)
-                  (runnerUniques state)
-          }

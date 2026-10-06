@@ -6,6 +6,7 @@ import Data.Text qualified as T
 import Test.Hspec
 
 import Wall
+import Wall.Dependencies (Bond (..))
 import Wall.Fixture
 
 spec :: Spec
@@ -24,6 +25,23 @@ spec = describe "renderMermaid" $ do
         , "  b2 -->|team| b3"
         ]
 
+  it "draws one indexed edge per element of a list slot" $
+    renderMermaid (graphOf "set-the-controls" seedBand)
+      `shouldBe` T.unlines
+        [ "flowchart LR"
+        , "  b0[\"b0 user\"]"
+        , "  b1[\"b1 user\"]"
+        , "  b2[\"b2 user\"]"
+        , "  b3[\"b3 user\"]"
+        , "  b4[\"b4 user\"]"
+        , "  b5[\"b5 band\"]"
+        , "  b0 -->|manager| b5"
+        , "  b1 -->|members#91;0#93;| b5"
+        , "  b2 -->|members#91;1#93;| b5"
+        , "  b3 -->|members#91;2#93;| b5"
+        , "  b4 -->|members#91;3#93;| b5"
+        ]
+
   it "renders an empty blueprint as a bare flowchart" $
     renderMermaid (Blueprint "empty" []) `shouldBe` "flowchart LR\n"
 
@@ -32,7 +50,7 @@ spec = describe "renderMermaid" $ do
       ( Blueprint
           "odd"
           [ Laid "b0" (BrickKey "say \"hi\"") Null Map.empty
-          , Laid "b1" (BrickKey "other") Null (Map.fromList [("a|b", "b0")])
+          , Laid "b1" (BrickKey "other") Null (Map.fromList [("a|b", Single "b0")])
           ]
       )
       `shouldBe` T.unlines

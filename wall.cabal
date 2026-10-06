@@ -30,6 +30,7 @@ library
   default-extensions:
       DeriveFunctor
       DeriveGeneric
+      DeriveTraversable
       DerivingStrategies
       ExistentialQuantification
       GeneralizedNewtypeDeriving
@@ -53,6 +54,41 @@ library
     , transformers
   default-language: Haskell2010
 
+executable wall
+  main-is: Main.hs
+  other-modules:
+      Wall.Fixture
+  hs-source-dirs:
+      app
+      test
+  default-extensions:
+      DeriveFunctor
+      DeriveGeneric
+      DeriveTraversable
+      DerivingStrategies
+      ExistentialQuantification
+      GeneralizedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RankNTypes
+      RecordWildCards
+      ScopedTypeVariables
+      TemplateHaskell
+      TypeApplications
+  build-depends:
+      aeson
+    , base >=4.7 && <5
+    , bytestring
+    , containers
+    , optparse-applicative
+    , template-haskell
+    , text
+    , transformers
+    , wall
+  default-language: Haskell2010
+
 test-suite wall-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
@@ -72,6 +108,7 @@ test-suite wall-test
   default-extensions:
       DeriveFunctor
       DeriveGeneric
+      DeriveTraversable
       DerivingStrategies
       ExistentialQuantification
       GeneralizedNewtypeDeriving

@@ -8,6 +8,7 @@ import Data.Map.Strict (Map)
 import Data.Text (Text)
 
 import Wall.Brick (BrickKey)
+import Wall.Dependencies (Bond)
 import Wall.Json (deriveJsonWith)
 
 data Blueprint = Blueprint
@@ -20,7 +21,7 @@ data Laid = Laid
   { laidId :: Text
   , laidBrick :: BrickKey
   , laidInputs :: Value
-  , laidDependencies :: Map Text Text
+  , laidDependencies :: Map Text (Bond Text)
   }
   deriving stock (Show, Eq)
 

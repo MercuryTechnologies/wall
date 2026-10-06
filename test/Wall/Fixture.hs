@@ -21,21 +21,36 @@ module Wall.Fixture (
   PostOutput (..),
   PostError (..),
   PostCapabilities (..),
+  band,
+  BandInput (..),
+  BandDependencies,
+  bandDependencies,
+  BandId (..),
+  BandOutput (..),
+  BandError (..),
+  BandCapabilities (..),
   Seeded (..),
   seedTeam,
   welcome,
   seedPost,
+  seedBand,
+  seedBandJson,
   World (..),
   emptyWorld,
   userCapabilities,
   teamCapabilities,
   postCapabilities,
+  bandCapabilities,
   exampleBricks,
 ) where
 
+import Control.Monad (forM)
 import Data.Aeson (ToJSON)
 import Data.Aeson.TH (defaultOptions, deriveJSON)
+import Data.ByteString.Lazy (ByteString)
+import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.IORef (IORef, atomicModifyIORef')
+import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Text (Text)
 import Data.Text qualified as T
 
@@ -177,15 +192,67 @@ post =
           (teamId (postDependenciesTeam dependencies))
     }
 
+newtype BandId = BandId Text
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
+
+newtype BandInput = BandInput {bandName :: Text}
+  deriving stock (Show, Eq)
+
+$(deriveJsonWith "" ''BandInput)
+
+data BandDependencies = BandDependencies
+  { bandDependenciesManager :: UserOutput
+  , bandDependenciesMembers :: [UserOutput]
+  }
+
+$(deriveDependencies ''BandDependencies)
+
+newtype BandOutput = BandOutput {bandId :: BandId}
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
+
+data BandError = BandHasNoMembers | BandNameEmpty
+  deriving stock (Show, Eq)
+
+$(deriveJSON defaultOptions ''BandError)
+
+newtype BandCapabilities m = BandCapabilities
+  { createBand :: BandInput -> UserId -> NonEmpty UserId -> m BandOutput
+  }
+
+band :: Brick BandInput BandDependencies BandError BandCapabilities BandOutput
+band =
+  Brick
+    { brickKey = BrickKey "band"
+    , brickDescription = "Create a band with a manager and its members"
+    , brickInputValidation = \input ->
+        check (bandName input /= "") BandNameEmpty
+    , brickValidation = \_ dependencies ->
+        check (not (null (bandDependenciesMembers dependencies))) BandHasNoMembers
+    , brickUniqueBy = const Nothing
+    , brickBuild = \capabilities input dependencies ->
+        case nonEmpty (map userId (bandDependenciesMembers dependencies)) of
+          Nothing -> pure (Left BandHasNoMembers)
+          Just members ->
+            Right
+              <$> createBand
+                capabilities
+                input
+                (userId (bandDependenciesManager dependencies))
+                members
+    }
+
 data World = World
   { worldUsers :: [UserInput]
   , worldTeams :: [TeamInput]
   , worldPosts :: [PostInput]
+  , worldBands :: [(BandInput, [UserId])]
   }
   deriving stock (Show, Eq)
 
 emptyWorld :: World
-emptyWorld = World [] [] []
+emptyWorld = World [] [] [] []
 
 userCapabilities :: IORef World -> UserCapabilities IO
 userCapabilities world =
@@ -222,6 +289,16 @@ postCapabilities world =
             )
     }
 
+bandCapabilities :: IORef World -> BandCapabilities IO
+bandCapabilities world =
+  BandCapabilities
+    { createBand = \input _manager members ->
+        atomicModifyIORef' world $ \current ->
+          ( current {worldBands = worldBands current ++ [(input, toList members)]}
+          , BandOutput (BandId (identifier 'b' (worldBands current)))
+          )
+    }
+
 identifier :: Char -> [a] -> Text
 identifier prefix things = T.pack (prefix : show (length things))
 
@@ -248,9 +325,50 @@ welcome Seeded {..} =
 seedPost :: Wall (BrickRef PostOutput)
 seedPost = seedTeam >>= welcome
 
+seedBand :: Wall (BrickRef BandOutput)
+seedBand = do
+  manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") noDependencies
+  members <-
+    forM
+      [ UserInput "Syd Barrett" "syd@pinkfloyd.test"
+      , UserInput "Roger Waters" "roger@pinkfloyd.test"
+      , UserInput "Richard Wright" "rick@pinkfloyd.test"
+      , UserInput "Nick Mason" "nick@pinkfloyd.test"
+      ]
+      (\input -> lay user input noDependencies)
+  lay band (BandInput "Pink Floyd") (bandDependencies manager members)
+
+seedBandJson :: ByteString
+seedBandJson =
+  BLC.unlines
+    [ "{ \"name\": \"pink-floyd\","
+    , "  \"laid\": ["
+    , "    { \"id\": \"steve\", \"brick\": \"user\","
+    , "      \"inputs\": { \"fullName\": \"Steve O'Rourke\", \"email\": \"steve@pinkfloyd.test\" },"
+    , "      \"dependencies\": {} },"
+    , "    { \"id\": \"syd\", \"brick\": \"user\","
+    , "      \"inputs\": { \"fullName\": \"Syd Barrett\", \"email\": \"syd@pinkfloyd.test\" },"
+    , "      \"dependencies\": {} },"
+    , "    { \"id\": \"roger\", \"brick\": \"user\","
+    , "      \"inputs\": { \"fullName\": \"Roger Waters\", \"email\": \"roger@pinkfloyd.test\" },"
+    , "      \"dependencies\": {} },"
+    , "    { \"id\": \"rick\", \"brick\": \"user\","
+    , "      \"inputs\": { \"fullName\": \"Richard Wright\", \"email\": \"rick@pinkfloyd.test\" },"
+    , "      \"dependencies\": {} },"
+    , "    { \"id\": \"nick\", \"brick\": \"user\","
+    , "      \"inputs\": { \"fullName\": \"Nick Mason\", \"email\": \"nick@pinkfloyd.test\" },"
+    , "      \"dependencies\": {} },"
+    , "    { \"id\": \"floyd\", \"brick\": \"band\","
+    , "      \"inputs\": { \"bandName\": \"Pink Floyd\" },"
+    , "      \"dependencies\": { \"manager\": \"steve\", \"members\": [\"syd\", \"roger\", \"rick\", \"nick\"] } }"
+    , "  ]"
+    , "}"
+    ]
+
 exampleBricks :: IORef World -> BrickRegistry
 exampleBricks world =
-  registerBrick post (postCapabilities world) (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
+  registerBrick band (bandCapabilities world) (BandInput "The Tea Set")
+    . registerBrick post (postCapabilities world) (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
     . registerBrick team (teamCapabilities world) (TeamInput "Publius Enigma")
     . registerBrick user (userCapabilities world) (UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks

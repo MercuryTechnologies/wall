@@ -8,6 +8,7 @@ module Wall.Registry (
   CatalogEntry (..),
   catalogOf,
   typeName,
+  slotTypeName,
   inputSkeleton,
 ) where
 
@@ -22,7 +23,7 @@ import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep (..), TypeRep, someTypeRepTyCon, tyConName, typeRep)
 
 import Wall.Brick (Brick (..), BrickKey (..))
-import Wall.Dependencies (HasDependencies (..))
+import Wall.Dependencies (HasDependencies (..), Slot (..), SlotArity (..))
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
 
 data SomeBrick
@@ -75,11 +76,16 @@ registerBrick brick capabilities example registry = case Map.lookup brickIdentif
     brickIdentifier = brickKey brick
     create = brickBuild brick capabilities
 
-brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c o -> [(Text, SomeTypeRep)]
+brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c o -> [(Text, Slot)]
 brickDependencyFields _ = dependencyFields (Proxy @d)
 
 typeName :: SomeTypeRep -> Text
 typeName typeRepresentation = T.pack (tyConName (someTypeRepTyCon typeRepresentation))
+
+slotTypeName :: Slot -> Text
+slotTypeName Slot {slotArity, slotRep} = case slotArity of
+  SlotOne -> typeName slotRep
+  SlotMany -> "[" <> typeName slotRep <> "]"
 
 inputSkeleton :: Value -> Value
 inputSkeleton example =
@@ -115,6 +121,6 @@ catalogOf registry = Catalog {catalogBricks = map entry (Map.toList (registryBri
         , catalogEntryDescription = brickDescription brick
         , catalogEntryInput = inputSkeleton example
         , catalogEntryDependencies =
-            Map.fromList (map (second typeName) (brickDependencyFields brick))
+            Map.fromList (map (second slotTypeName) (brickDependencyFields brick))
         , catalogEntryOutput = typeName outputRep
         }

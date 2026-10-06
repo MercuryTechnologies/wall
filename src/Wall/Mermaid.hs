@@ -8,6 +8,7 @@ import Data.Text qualified as T
 
 import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Brick (BrickKey (..))
+import Wall.Dependencies (Bond (..))
 
 renderMermaid :: Blueprint -> Text
 renderMermaid Blueprint {blueprintLaid} =
@@ -23,10 +24,21 @@ nodeLine Laid {laidId, laidBrick = BrickKey brickName} =
 
 edgeLines :: Laid -> [Text]
 edgeLines Laid {laidId, laidDependencies} =
-  map edgeLine (Map.toList laidDependencies)
+  concatMap slotEdges (Map.toList laidDependencies)
   where
-    edgeLine (slot, target) =
-      "  " <> target <> " -->|" <> escapeLabel slot <> "| " <> laidId
+    slotEdges (slot, bond) = case bond of
+      Single target -> [edgeLine slot target]
+      Course targets ->
+        zipWith
+          (\position target -> edgeLine (slot <> "[" <> T.pack (show position) <> "]") target)
+          [0 :: Int ..]
+          targets
+    edgeLine label target =
+      "  " <> target <> " -->|" <> escapeLabel label <> "| " <> laidId
 
 escapeLabel :: Text -> Text
-escapeLabel = T.replace "\"" "#quot;" . T.replace "|" "#124;"
+escapeLabel =
+  T.replace "\"" "#quot;"
+    . T.replace "|" "#124;"
+    . T.replace "[" "#91;"
+    . T.replace "]" "#93;"
