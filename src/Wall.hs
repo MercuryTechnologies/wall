@@ -6,6 +6,7 @@ module Wall (
   module Wall.Json,
   module Wall.Load,
   module Wall.Registry,
+  module Wall.Runner,
   module Wall.Template,
   module Wall.Validation,
   MonadWall (..),
@@ -28,6 +29,7 @@ import Wall.Dependencies
 import Wall.Json
 import Wall.Load
 import Wall.Registry
+import Wall.Runner
 import Wall.Template
 import Wall.Validation
 

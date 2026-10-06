@@ -6,36 +6,64 @@ module Wall.Fixture (
   TeamInput (..),
   PostInput (..),
   TeamDependencies,
+  teamDependencies,
   PostDependencies,
+  postDependencies,
+  UserId (..),
+  UserOutput (..),
+  UserError (..),
+  UserCapabilities (..),
+  TeamId (..),
+  TeamOutput (..),
+  TeamError (..),
+  TeamCapabilities (..),
+  PostId (..),
+  PostOutput (..),
+  PostError (..),
+  PostCapabilities (..),
   Seeded (..),
   seedTeam,
   welcome,
   seedPost,
+  World (..),
+  emptyWorld,
+  userCapabilities,
+  teamCapabilities,
+  postCapabilities,
   exampleBricks,
 ) where
 
+import Data.Aeson (ToJSON)
+import Data.Aeson.TH (defaultOptions, deriveJSON)
+import Data.IORef (IORef, atomicModifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as T
 
 import Wall.TH
 
-newtype UserId = UserId Text deriving stock (Show, Eq)
+newtype UserId = UserId Text
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
 
 data UserInput = UserInput
   { fullName :: Text
   , email :: Text
   }
+  deriving stock (Show, Eq)
 
 $(deriveJsonWith "" ''UserInput)
 
 newtype UserOutput = UserOutput {userId :: UserId}
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
 
 data UserError = InvalidEmail Text | DuplicateEmail Text
   deriving stock (Show, Eq)
 
-data UserCapabilities m = UserCapabilities
-  { createUser :: UserInput -> m UserOutput
-  , readUser :: UserId -> m UserInput
+$(deriveJSON defaultOptions ''UserError)
+
+newtype UserCapabilities m = UserCapabilities
+  { createUser :: UserInput -> m (Either UserError UserOutput)
   }
 
 user :: Brick UserInput () UserError UserCapabilities UserOutput
@@ -50,9 +78,12 @@ user =
     , brickBuild = \capabilities input () -> createUser capabilities input
     }
 
-newtype TeamId = TeamId Text deriving stock (Show, Eq)
+newtype TeamId = TeamId Text
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
 
 newtype TeamInput = TeamInput {teamName :: Text}
+  deriving stock (Show, Eq)
 
 $(deriveJsonWith "" ''TeamInput)
 
@@ -64,9 +95,13 @@ data TeamDependencies = TeamDependencies
 $(deriveDependencies ''TeamDependencies)
 
 newtype TeamOutput = TeamOutput {teamId :: TeamId}
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
 
 data TeamError = TeamNeedsTwoPeople | TeamNameEmpty
   deriving stock (Show, Eq)
+
+$(deriveJSON defaultOptions ''TeamError)
 
 newtype TeamCapabilities m = TeamCapabilities
   { createTeam :: TeamInput -> UserId -> UserId -> m TeamOutput
@@ -85,19 +120,23 @@ team =
           TeamNeedsTwoPeople
     , brickUniqueBy = const Nothing
     , brickBuild = \capabilities input dependencies ->
-        createTeam
-          capabilities
-          input
-          (userId (teamDependenciesAdmin dependencies))
-          (userId (teamDependenciesMember dependencies))
+        Right
+          <$> createTeam
+            capabilities
+            input
+            (userId (teamDependenciesAdmin dependencies))
+            (userId (teamDependenciesMember dependencies))
     }
 
-newtype PostId = PostId Text deriving stock (Show, Eq)
+newtype PostId = PostId Text
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
 
 data PostInput = PostInput
   { title :: Text
   , body :: Text
   }
+  deriving stock (Show, Eq)
 
 $(deriveJsonWith "" ''PostInput)
 
@@ -109,12 +148,16 @@ data PostDependencies = PostDependencies
 $(deriveDependencies ''PostDependencies)
 
 newtype PostOutput = PostOutput {postId :: PostId}
+  deriving stock (Show, Eq)
+  deriving newtype (ToJSON)
 
 data PostError = TitleEmpty
   deriving stock (Show, Eq)
 
+$(deriveJSON defaultOptions ''PostError)
+
 newtype PostCapabilities m = PostCapabilities
-  { createPost :: PostInput -> UserId -> TeamId -> m PostOutput
+  { createPost :: PostInput -> UserId -> TeamId -> m (Either PostError PostOutput)
   }
 
 post :: Brick PostInput PostDependencies PostError PostCapabilities PostOutput
@@ -133,6 +176,54 @@ post =
           (userId (postDependenciesAuthor dependencies))
           (teamId (postDependenciesTeam dependencies))
     }
+
+data World = World
+  { worldUsers :: [UserInput]
+  , worldTeams :: [TeamInput]
+  , worldPosts :: [PostInput]
+  }
+  deriving stock (Show, Eq)
+
+emptyWorld :: World
+emptyWorld = World [] [] []
+
+userCapabilities :: IORef World -> UserCapabilities IO
+userCapabilities world =
+  UserCapabilities
+    { createUser = \input ->
+        atomicModifyIORef' world $ \current ->
+          if email input `elem` map email (worldUsers current)
+            then (current, Left (DuplicateEmail (email input)))
+            else
+              ( current {worldUsers = worldUsers current ++ [input]}
+              , Right (UserOutput (UserId (identifier 'u' (worldUsers current))))
+              )
+    }
+
+teamCapabilities :: IORef World -> TeamCapabilities IO
+teamCapabilities world =
+  TeamCapabilities
+    { createTeam = \input _admin _member ->
+        atomicModifyIORef' world $ \current ->
+          ( current {worldTeams = worldTeams current ++ [input]}
+          , TeamOutput (TeamId (identifier 't' (worldTeams current)))
+          )
+    }
+
+postCapabilities :: IORef World -> PostCapabilities IO
+postCapabilities world =
+  PostCapabilities
+    { createPost = \input _author _team ->
+        if title input == ""
+          then pure (Left TitleEmpty)
+          else atomicModifyIORef' world $ \current ->
+            ( current {worldPosts = worldPosts current ++ [input]}
+            , Right (PostOutput (PostId (identifier 'p' (worldPosts current))))
+            )
+    }
+
+identifier :: Char -> [a] -> Text
+identifier prefix things = T.pack (prefix : show (length things))
 
 data Seeded = Seeded
   { seededAdmin :: BrickRef UserOutput
@@ -157,9 +248,9 @@ welcome Seeded {..} =
 seedPost :: Wall (BrickRef PostOutput)
 seedPost = seedTeam >>= welcome
 
-exampleBricks :: BrickRegistry
-exampleBricks =
-  registerBrick post (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
-    . registerBrick team (TeamInput "Publius Enigma")
-    . registerBrick user (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+exampleBricks :: IORef World -> BrickRegistry
+exampleBricks world =
+  registerBrick post (postCapabilities world) (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
+    . registerBrick team (teamCapabilities world) (TeamInput "Publius Enigma")
+    . registerBrick user (userCapabilities world) (UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks

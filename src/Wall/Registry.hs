@@ -1,6 +1,6 @@
 module Wall.Registry (
   SomeBrick (..),
-  BrickRegistry,
+  BrickRegistry (..),
   emptyBricks,
   registerBrick,
   brickDependencyFields,
@@ -31,17 +31,22 @@ data SomeBrick
     , Typeable o
     , ToJSON i
     , FromJSON i
+    , ToJSON o
+    , ToJSON e
     , HasDependencies d
     ) =>
     SomeBrick
       (Brick i d e c o)
       Value
       SomeTypeRep
+      (i -> d -> IO (Either e o))
 
-type BrickRegistry = Map BrickKey SomeBrick
+newtype BrickRegistry = BrickRegistry
+  { registryBricks :: Map BrickKey SomeBrick
+  }
 
 emptyBricks :: BrickRegistry
-emptyBricks = Map.empty
+emptyBricks = BrickRegistry Map.empty
 
 registerBrick ::
   forall i d e c o.
@@ -49,20 +54,26 @@ registerBrick ::
   , Typeable o
   , ToJSON i
   , FromJSON i
+  , ToJSON o
+  , ToJSON e
   , HasDependencies d
   ) =>
-  Brick i d e c o -> i -> BrickRegistry -> BrickRegistry
-registerBrick brick example registry = case Map.lookup brickIdentifier registry of
+  Brick i d e c o -> c IO -> i -> BrickRegistry -> BrickRegistry
+registerBrick brick capabilities example registry = case Map.lookup brickIdentifier (registryBricks registry) of
   Just _ ->
     error
       ("registerBrick: duplicate brick key " <> T.unpack (brickKeyText brickIdentifier))
   Nothing ->
-    Map.insert
-      brickIdentifier
-      (SomeBrick brick (toJSON example) (SomeTypeRep (typeRep :: TypeRep o)))
-      registry
+    BrickRegistry
+      { registryBricks =
+          Map.insert
+            brickIdentifier
+            (SomeBrick brick (toJSON example) (SomeTypeRep (typeRep :: TypeRep o)) create)
+            (registryBricks registry)
+      }
   where
     brickIdentifier = brickKey brick
+    create = brickBuild brick capabilities
 
 brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c o -> [(Text, SomeTypeRep)]
 brickDependencyFields _ = dependencyFields (Proxy @d)
@@ -95,10 +106,10 @@ $(deriveJsonWith "catalogEntry" ''CatalogEntry)
 $(deriveJsonWith "catalog" ''Catalog)
 
 catalogOf :: BrickRegistry -> Catalog
-catalogOf registry = Catalog {catalogBricks = map entry (Map.toList registry)}
+catalogOf registry = Catalog {catalogBricks = map entry (Map.toList (registryBricks registry))}
   where
     entry :: (BrickKey, SomeBrick) -> CatalogEntry
-    entry (_, SomeBrick brick example outputRep) =
+    entry (_, SomeBrick brick example outputRep _create) =
       CatalogEntry
         { catalogEntryBrick = brickKey brick
         , catalogEntryDescription = brickDescription brick

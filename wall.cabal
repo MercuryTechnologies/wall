@@ -18,6 +18,7 @@ library
       Wall.Json
       Wall.Load
       Wall.Registry
+      Wall.Runner
       Wall.Template
       Wall.TH
       Wall.Validation
@@ -33,6 +34,7 @@ library
       GeneralizedNewtypeDeriving
       ImportQualifiedPost
       LambdaCase
+      NamedFieldPuns
       OverloadedStrings
       RankNTypes
       RecordWildCards
@@ -59,6 +61,7 @@ test-suite wall-test
       Wall.Fixture
       Wall.LoadSpec
       Wall.RegistrySpec
+      Wall.RunnerSpec
       Wall.TemplateSpec
       Paths_wall
   hs-source-dirs:
@@ -71,6 +74,7 @@ test-suite wall-test
       GeneralizedNewtypeDeriving
       ImportQualifiedPost
       LambdaCase
+      NamedFieldPuns
       OverloadedStrings
       RankNTypes
       RecordWildCards

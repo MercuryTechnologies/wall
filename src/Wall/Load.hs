@@ -17,7 +17,7 @@ import Type.Reflection (SomeTypeRep)
 import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Brick (Brick, BrickKey (..))
 import Wall.Dependencies (BrickId (..), HasDependencies)
-import Wall.Registry (BrickRegistry, SomeBrick (..), brickDependencyFields, typeName)
+import Wall.Registry (BrickRegistry (..), SomeBrick (..), brickDependencyFields, typeName)
 import Wall.Validation (Validation, failure, getValidation, valid, validates)
 
 data Loaded
@@ -26,6 +26,8 @@ data Loaded
   , Typeable o
   , ToJSON i
   , FromJSON i
+  , ToJSON o
+  , ToJSON e
   , HasDependencies d
   ) =>
   Loaded
@@ -33,6 +35,7 @@ data Loaded
   , loadedBrick :: Brick i d e c o
   , loadedInput :: i
   , loadedDependencies :: Map Text BrickId
+  , loadedCreateIO :: i -> d -> IO (Either e o)
   }
 
 loadBlueprint :: BrickRegistry -> Value -> Either (NonEmpty Text) [Loaded]
@@ -42,21 +45,33 @@ loadBlueprint registry value = case fromJSON value of
 
 validateBlueprint :: BrickRegistry -> Blueprint -> Validation (NonEmpty Text) [Loaded]
 validateBlueprint registry blueprint =
-  traverse
-    (checkLaid registry outputReps positions)
-    (zip [0 :: Int ..] (blueprintLaid blueprint))
+  (++)
+    <$> traverse
+      (\identifier -> failure ("laid " <> identifier <> ": duplicate brick id"))
+      repeatedIds
+    <*> traverse
+      (checkLaid registry outputReps positions)
+      (zip [0 :: Int ..] laids)
   where
+    laids = blueprintLaid blueprint
+    repeatedIds =
+      map
+        fst
+        ( filter
+            (\(_, count) -> count > 1)
+            (Map.toList (Map.fromListWith (+) (map (\laid -> (laidId laid, 1 :: Int)) laids)))
+        )
     outputReps =
       Map.fromList
         ( mapMaybe
-            ( \laid -> case Map.lookup (laidBrick laid) registry of
-                Just (SomeBrick _ _ outputRep) -> Just (laidId laid, outputRep)
+            ( \laid -> case Map.lookup (laidBrick laid) (registryBricks registry) of
+                Just (SomeBrick _ _ outputRep _) -> Just (laidId laid, outputRep)
                 Nothing -> Nothing
             )
-            (blueprintLaid blueprint)
+            laids
         )
     positions =
-      Map.fromList (zip (map laidId (blueprintLaid blueprint)) [0 :: Int ..])
+      Map.fromList (zip (map laidId laids) [0 :: Int ..])
 
 checkLaid ::
   BrickRegistry ->
@@ -65,11 +80,11 @@ checkLaid ::
   (Int, Laid) ->
   Validation (NonEmpty Text) Loaded
 checkLaid registry outputReps positions (index, laid) =
-  case Map.lookup (laidBrick laid) registry of
+  case Map.lookup (laidBrick laid) (registryBricks registry) of
     Nothing ->
       failure
         ("laid " <> laidId laid <> ": unknown brick " <> brickKeyText (laidBrick laid))
-    Just (SomeBrick brick _example _outputRep) ->
+    Just (SomeBrick brick _example _outputRep create) ->
       let input = validates $ case fromJSON (laidInputs laid) of
             Error err ->
               Left ("laid " <> laidId laid <> ": invalid inputs: " <> T.pack err)
@@ -91,6 +106,7 @@ checkLaid registry outputReps positions (index, laid) =
                 , loadedBrick = brick
                 , loadedInput = parsedInput
                 , loadedDependencies = wiring
+                , loadedCreateIO = create
                 }
           )
             <$> input

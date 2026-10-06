@@ -19,6 +19,7 @@ default-extensions:
 - GeneralizedNewtypeDeriving
 - ImportQualifiedPost
 - LambdaCase
+- NamedFieldPuns
 - OverloadedStrings
 - RankNTypes
 - RecordWildCards
