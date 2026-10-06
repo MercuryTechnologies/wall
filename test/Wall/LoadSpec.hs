@@ -1,6 +1,7 @@
 module Wall.LoadSpec (spec) where
 
 import Data.Aeson (toJSON)
+import Data.IORef (newIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Test.Hspec
@@ -10,6 +11,7 @@ import Wall.Fixture
 
 spec :: Spec
 spec = do
+  registry <- runIO (exampleBricks <$> newIORef emptyWorld)
   let blueprint = graphOf "the-wall" seedPost
       hasError needle = any (T.isInfixOf needle)
       rewireLaid identifier update =
@@ -18,7 +20,7 @@ spec = do
           (blueprintLaid blueprint)
   describe "loadBlueprint" $ do
     it "round-trips graphOf output through the registry" $ do
-      case loadBlueprint exampleBricks (toJSON blueprint) of
+      case loadBlueprint registry (toJSON blueprint) of
         Left errors -> fail (show errors)
         Right loaded -> length loaded `shouldBe` 4
 
@@ -26,7 +28,7 @@ spec = do
       let rewired =
             rewireLaid "b3" $ \laid ->
               laid {laidDependencies = Map.insert "author" "b2" (laidDependencies laid)}
-      case loadBlueprint exampleBricks (toJSON blueprint {blueprintLaid = rewired}) of
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rewired}) of
         Left errors -> errors `shouldSatisfy` hasError "expected UserOutput"
         Right _ -> fail "expected a lint failure"
 
@@ -34,14 +36,14 @@ spec = do
       let rewired =
             rewireLaid "b2" $ \laid ->
               laid {laidDependencies = Map.insert "admin" "b3" (laidDependencies laid)}
-      case loadBlueprint exampleBricks (toJSON blueprint {blueprintLaid = rewired}) of
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rewired}) of
         Left errors -> errors `shouldSatisfy` hasError "earlier"
         Right _ -> fail "expected a lint failure"
 
     it "we don't need no education: flags unknown bricks" $ do
       let rewritten =
             rewireLaid "b0" $ \laid -> laid {laidBrick = BrickKey "deadbeef:bogus"}
-      case loadBlueprint exampleBricks (toJSON blueprint {blueprintLaid = rewritten}) of
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rewritten}) of
         Left _ -> pure () :: IO ()
         Right _ -> fail "expected a lint failure"
 
@@ -49,8 +51,14 @@ spec = do
       let rewired =
             rewireLaid "b2" $ \laid ->
               laid {laidDependencies = Map.delete "member" (laidDependencies laid)}
-      case loadBlueprint exampleBricks (toJSON blueprint {blueprintLaid = rewired}) of
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rewired}) of
         Left errors -> errors `shouldSatisfy` hasError "missing"
+        Right _ -> fail "expected a lint failure"
+
+    it "flags duplicate laid ids" $ do
+      let doubled = blueprintLaid blueprint ++ take 1 (blueprintLaid blueprint)
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = doubled}) of
+        Left errors -> errors `shouldSatisfy` hasError "laid b0: duplicate brick id"
         Right _ -> fail "expected a lint failure"
 
     it "the trial: accumulates independent faults in one pass" $ do
@@ -63,7 +71,7 @@ spec = do
                   _ -> laid
               )
               (blueprintLaid blueprint)
-      case loadBlueprint exampleBricks (toJSON blueprint {blueprintLaid = broken}) of
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = broken}) of
         Left errors -> do
           errors `shouldSatisfy` hasError "unknown brick"
           errors `shouldSatisfy` hasError "dependencies.member: missing"
@@ -80,7 +88,7 @@ spec = do
                   _ -> laid
               )
               (blueprintLaid blueprint)
-      case loadBlueprint exampleBricks (toJSON blueprint {blueprintLaid = broken}) of
+      case loadBlueprint registry (toJSON blueprint {blueprintLaid = broken}) of
         Left errors -> do
           errors `shouldSatisfy` hasError "unknown brick"
           errors `shouldSatisfy` hasError "must reference an earlier brick"
