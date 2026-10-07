@@ -15,8 +15,8 @@ spec :: Spec
 spec = do
   let runWall laids = do
         world <- newIORef emptyWorld
-        let blueprint = (graphOf "the-wall" seedPost) {blueprintLaid = laids}
-        case loadBlueprint (exampleBricks world) (toJSON blueprint) of
+        let layout = (graphOf "the-wall" seedPost) {layoutLaid = laids}
+        case loadLayout (exampleBricks world) (toJSON layout) of
           Left errors -> fail (show errors)
           Right loaded -> do
             outcome <- runLoaded loaded
@@ -24,10 +24,10 @@ spec = do
       rebond identifier update =
         map
           (\laid -> if laidId laid == identifier then update laid else laid)
-          (blueprintLaid (graphOf "the-wall" seedPost))
+          (layoutLaid (graphOf "the-wall" seedPost))
   describe "runLoaded" $ do
     it "outside the wall: runs the seed-post graph end to end" $ do
-      (world, outcome) <- runWall (blueprintLaid (graphOf "the-wall" seedPost))
+      (world, outcome) <- runWall (layoutLaid (graphOf "the-wall" seedPost))
       runFailure outcome `shouldBe` Nothing
       runCommitted outcome
         `shouldBe` Map.fromList
@@ -62,8 +62,8 @@ spec = do
     it "echoes: every laid brick reaches its capabilities, so a repeated lay hits the duplicate check" $ do
       let repeated = graphOf "repeated" $ do
             replicateM_ 3 (lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ())
-      length (blueprintLaid repeated) `shouldBe` 3
-      (world, outcome) <- runWall (blueprintLaid repeated)
+      length (layoutLaid repeated) `shouldBe` 3
+      (world, outcome) <- runWall (layoutLaid repeated)
       runFailure outcome
         `shouldBe` Just
           (RunError "b1" (BrickKey "user") (RunCauseBrick (toJSON (DuplicateEmail "roger@pinkfloyd.test"))))
@@ -78,15 +78,15 @@ spec = do
             seeded <- lay team (TeamInput "Pink Floyd") (admin, member)
             author <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             lay post (PostInput "Echoes" "Overhead the albatross") (author, seeded)
-      map laidId (blueprintLaid ensured) `shouldBe` ["b0", "b1", "b2", "b3"]
-      (world, outcome) <- runWall (blueprintLaid ensured)
+      map laidId (layoutLaid ensured) `shouldBe` ["b0", "b1", "b2", "b3"]
+      (world, outcome) <- runWall (layoutLaid ensured)
       runFailure outcome `shouldBe` Nothing
       finalWorld <- readIORef world
       length (worldUsers finalWorld) `shouldBe` 2
       length (worldPosts finalWorld) `shouldBe` 1
 
     it "set the controls: a Haskell-authored fan-in hands every member to the band" $ do
-      (world, outcome) <- runWall (blueprintLaid (graphOf "set-the-controls" seedBand))
+      (world, outcome) <- runWall (layoutLaid (graphOf "set-the-controls" seedBand))
       runFailure outcome `shouldBe` Nothing
       finalWorld <- readIORef world
       worldBands finalWorld
@@ -95,7 +95,7 @@ spec = do
     it "wish you were here: a JSON-authored fan-in runs the same as the Haskell one" $ do
       world <- newIORef emptyWorld
       value <- either fail pure (eitherDecode seedBandJson)
-      report <- runBlueprint (exampleBricks world) value
+      report <- runLayout (exampleBricks world) value
       case report of
         Left errors -> expectationFailure (show errors)
         Right RunReport {reportLog} -> do
@@ -110,7 +110,7 @@ spec = do
       let solo = graphOf "solo" $ do
             manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
             lay band (BandInput "Pink Floyd") (manager, [])
-      (world, outcome) <- runWall (blueprintLaid solo)
+      (world, outcome) <- runWall (layoutLaid solo)
       runFailure outcome
         `shouldBe` Just
           (RunError "b1" (BrickKey "band") (RunCauseValidation (toJSON BandHasNoMembers :| [])))
@@ -122,7 +122,7 @@ spec = do
             only <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ()
             _ <- lay team (TeamInput "One Man Band") (only, only)
             pure ()
-      (world, outcome) <- runWall (blueprintLaid solo)
+      (world, outcome) <- runWall (layoutLaid solo)
       runFailure outcome
         `shouldBe` Just
           (RunError "b1" (BrickKey "team") (RunCauseValidation (toJSON TeamNeedsTwoPeople :| [])))

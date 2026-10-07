@@ -11,11 +11,11 @@ build-type:     Simple
 library
   exposed-modules:
       Wall
-      Wall.Blueprint
       Wall.Brick
       Wall.Cli
       Wall.Dependencies
       Wall.Json
+      Wall.Layout
       Wall.Load
       Wall.Mermaid
       Wall.Registry
@@ -95,9 +95,9 @@ test-suite wall-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
-      Wall.BlueprintSpec
       Wall.DependenciesSpec
       Wall.Fixture
+      Wall.LayoutSpec
       Wall.LoadSpec
       Wall.MermaidSpec
       Wall.RegistrySpec

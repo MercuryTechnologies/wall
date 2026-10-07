@@ -1,7 +1,7 @@
-# Composing blueprints with wall
+# Composing layouts with wall
 
 wall provides building blocks called bricks. Each brick creates one kind of
-thing from inputs and the outputs of other bricks. A blueprint is JSON describing
+thing from inputs and the outputs of other bricks. A layout is JSON describing
 which bricks to create, their inputs, and their dependencies.
 
 Your job is to turn the user's description into a composition of the available
@@ -16,7 +16,7 @@ Work in the caller's repository. Do not assume an executable named `wall` or
 assume there is only one wall-based program.
 
 1. Start with any invocation supplied by the user and the repository's README
-   and agent instructions. Look for documented fixture, seed, or blueprint CLIs.
+   and agent instructions. Look for documented fixture, seed, or layout CLIs.
 2. If needed, inspect executable declarations in Cabal files or `package.yaml`,
    Nix packages/apps in `flake.nix`, and their entry points for `wallMain` or
    wrappers around it. Names alone do not establish that a program supports wall.
@@ -42,7 +42,7 @@ Run `CLI catalog`. Each entry describes:
 
 | Field | Meaning |
 | --- | --- |
-| `brick` | The key to use in a blueprint. |
+| `brick` | The key to use in a layout. |
 | `description` | What the brick creates. |
 | `input` | Input fields with types and example values. |
 | `dependencies` | Slot names and required output types; `[T]` means a list of references producing `T`. |
@@ -55,12 +55,12 @@ repository documentation or brick definitions when needed, and use linting to
 check decoding and wiring.
 
 If the available bricks cannot express part of the request, explain the missing
-operation rather than pretending that a new blueprint can add it.
+operation rather than pretending that a new layout can add it.
 
 ## Compose a scenario
 
 Translate the description into entities and relationships, then write a complete
-blueprint with concrete inputs. Existing blueprints can be useful examples, but
+layout with concrete inputs. Existing layouts can be useful examples, but
 you are not limited to their shapes or values.
 
 For example, a request for a small music magazine might call for an editor,
@@ -112,30 +112,30 @@ Haskell code.
 
 ## Validate and execute
 
-1. Run `CLI lint BLUEPRINT`. It prints `ok` on success or errors to stderr.
+1. Run `CLI lint LAYOUT`. It prints `ok` on success or errors to stderr.
    Fix unknown bricks, input decoding errors, dependency slots, types, arity,
    and ordering until it passes. Lint does not execute the bricks or prove that
    runtime domain validation will succeed.
-2. When execution is part of the user's request, run `CLI run BLUEPRINT`.
+2. When execution is part of the user's request, run `CLI run LAYOUT`.
    On success it prints `ok`. After an execution attempt that returns normally
-   through wall's runner, it writes `BLUEPRINT.runlog.json` with successful
+   through wall's runner, it writes `LAYOUT.runlog.json` with successful
    entries' inputs and outputs and any reported failure. Load failures do not
    produce a new run log.
-3. Report the selected program, blueprint path, and execution outcome. If the
-   user only asked to compose a blueprint, deliver the file and lint result.
+3. Report the selected program, layout path, and execution outcome. If the
+   user only asked to compose a layout, deliver the file and lint result.
 
 ## Handle execution failures
 
 Runtime validation or a capability can reject a brick even after lint succeeds.
 The reported error identifies the failing entry. Execution stops, and the CLI
-also writes `BLUEPRINT.prefix.wall.json` containing the successful entries.
+also writes `LAYOUT.prefix.wall.json` containing the successful entries.
 
 Read the error and run log before deciding what to change. Earlier effects are
 not rolled back, and a failing capability may itself have performed effects.
 The prefix is a record of successful work, not a checkpoint that automatically
 skips those entries on replay.
 
-Do not blindly rerun a corrected blueprint against the same state. Establish
+Do not blindly rerun a corrected layout against the same state. Establish
 whether the program uses fresh state for each invocation, whether its capabilities
 support reuse, or whether the caller needs to provide a fresh destination or
 reset the state. Ask when the recovery choice is unclear. Replaying executes
@@ -149,15 +149,15 @@ evidence that the latest attempt succeeded.
 
 | Command | Purpose |
 | --- | --- |
-| `CLI mermaid BLUEPRINT` | Print the dependency graph as a Mermaid flowchart. |
-| `CLI template BLUEPRINT` | Print input fields and current example values as a fill template. |
-| `CLI splice BLUEPRINT FILL` | Print a blueprint with supplied input fields replaced. |
-| `CLI graph BLUEPRINT` | Print the JSON in compact form. |
+| `CLI mermaid LAYOUT` | Print the dependency graph as a Mermaid flowchart. |
+| `CLI template LAYOUT` | Print input fields and current example values as a fill template. |
+| `CLI splice LAYOUT FILL` | Print a layout with supplied input fields replaced. |
+| `CLI graph LAYOUT` | Print the JSON in compact form. |
 
 A fill file has the shape `{ "ID": { "FIELD": "VALUE" } }`, with values of
 the appropriate JSON types. Fields omitted from the fill keep their existing
 values. `template` and `splice` are useful for revising inputs in an existing
-blueprint; you can also write or edit the complete JSON directly.
+layout; you can also write or edit the complete JSON directly.
 
 `run` accepts `--log FILE` and `--prefix FILE` to override output paths. Programs
 may expose additional commands, such as generation or inspecting stored rows;

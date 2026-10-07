@@ -1,4 +1,4 @@
-module Wall.BlueprintSpec (spec) where
+module Wall.LayoutSpec (spec) where
 
 import Control.Exception (evaluate)
 import Data.Aeson (object, toJSON, (.=))
@@ -14,8 +14,8 @@ spec :: Spec
 spec = do
   describe "graphOf" $ do
     it "records bricks in lay order with bonded dependencies" $ do
-      let blueprint = graphOf "the-wall" seedPost
-      blueprintLaid blueprint
+      let layout = graphOf "the-wall" seedPost
+      layoutLaid layout
         `shouldBe` [ Laid
                        "b0"
                        (brickKey user)
@@ -43,9 +43,9 @@ spec = do
                    ]
 
     it "set the controls: forM unrolls into flat laid bricks and a list slot bonds them all as a course" $ do
-      let blueprint = graphOf "set-the-controls" seedBand
-      map laidId (blueprintLaid blueprint) `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
-      map laidDependencies (drop 5 (blueprintLaid blueprint))
+      let layout = graphOf "set-the-controls" seedBand
+      map laidId (layoutLaid layout) `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
+      map laidDependencies (drop 5 (layoutLaid layout))
         `shouldBe` [ Map.fromList
                        [ ("manager", Single "b0")
                        , ("members", Course ["b1", "b2", "b3", "b4"])
@@ -53,8 +53,8 @@ spec = do
                    ]
 
     it "a course bond is a JSON array" $ do
-      let blueprint = graphOf "set-the-controls" seedBand
-      map toJSON (drop 5 (blueprintLaid blueprint))
+      let layout = graphOf "set-the-controls" seedBand
+      map toJSON (drop 5 (layoutLaid layout))
         `shouldBe` [ object
                        [ "id" .= ("b5" :: Text)
                        , "brick" .= ("band" :: Text)
@@ -68,22 +68,22 @@ spec = do
                    ]
 
     it "in the flesh: ensure dedupes identical inputs by uniqueBy" $ do
-      let blueprint = graphOf "in-the-flesh" $ do
+      let layout = graphOf "in-the-flesh" $ do
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             pure ()
-      length (blueprintLaid blueprint) `shouldBe` 1
+      length (layoutLaid layout) `shouldBe` 1
 
     it "goodbye blue sky: ensure errors on conflicting inputs with the same unique key" $ do
-      let blueprint = graphOf "goodbye-blue-sky" $ do
+      let layout = graphOf "goodbye-blue-sky" $ do
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             _ <- ensure user (UserInput "Syd Barrett" "roger@pinkfloyd.test") ()
             pure ()
-      evaluate (length (blueprintLaid blueprint)) `shouldThrow` anyErrorCall
+      evaluate (length (layoutLaid layout)) `shouldThrow` anyErrorCall
 
     it "one of my turns: distinct unique keys create distinct bricks" $ do
-      let blueprint = graphOf "one-of-my-turns" $ do
+      let layout = graphOf "one-of-my-turns" $ do
             _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             _ <- ensure user (UserInput "David Gilmour" "david@pinkfloyd.test") ()
             pure ()
-      length (blueprintLaid blueprint) `shouldBe` 2
+      length (layoutLaid layout) `shouldBe` 2

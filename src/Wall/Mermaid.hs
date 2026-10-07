@@ -6,16 +6,16 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 
-import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Brick (BrickKey (..))
 import Wall.Dependencies (Bond (..))
+import Wall.Layout (Laid (..), Layout (..))
 
-renderMermaid :: Blueprint -> Text
-renderMermaid Blueprint {blueprintLaid} =
+renderMermaid :: Layout -> Text
+renderMermaid Layout {layoutLaid} =
   T.unlines
     ( "flowchart LR"
-        : map nodeLine blueprintLaid
-          <> concatMap edgeLines blueprintLaid
+        : map nodeLine layoutLaid
+          <> concatMap edgeLines layoutLaid
     )
 
 nodeLine :: Laid -> Text

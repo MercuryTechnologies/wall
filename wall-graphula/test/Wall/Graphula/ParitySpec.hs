@@ -17,7 +17,7 @@ outcomeOf :: GraphulaRun a -> Maybe GenerationFailure
 outcomeOf run = either Just (const Nothing) (graphulaOutcome run)
 
 laidKeys :: GraphulaRun a -> [BrickKey]
-laidKeys = map laidBrick . blueprintLaid . graphulaBlueprint
+laidKeys = map laidBrick . layoutLaid . graphulaLayout
 
 sharedSchool :: GraphulaT IO (Placed Student)
 sharedSchool = do
@@ -33,7 +33,7 @@ spec = do
       runGenerated 0 simpleGraph $ \backend run -> do
         outcomeOf run `shouldBe` Nothing
         length (runLogRecords (graphulaLog run)) `shouldBe` 6
-        length (blueprintLaid (graphulaBlueprint run)) `shouldBe` 6
+        length (layoutLaid (graphulaLayout run)) `shouldBe` 6
         length <$> selectRows @Student backend `shouldReturn` 2
         length <$> selectRows @Enrollment backend `shouldReturn` 1
 
@@ -45,22 +45,22 @@ spec = do
           map entityKey enrollments `shouldBe` [placedKey enrollment]
           map entityVal enrollments `shouldBe` [entityVal (placedEntity enrollment)]
 
-    it "emits a blueprint that lints and replays to identical rows" $
+    it "emits a layout that lints and replays to identical rows" $
       runGenerated 3 simpleGraph $ \backend run -> do
         original <- tableRows backend
-        replay (graphulaBlueprint run) $ \replayed report -> do
+        replay (graphulaLayout run) $ \replayed report -> do
           runLogFailure (reportLog report) `shouldBe` Nothing
           tableRows replayed `shouldReturn` original
 
   describe "seed specs" $ do
-    it "reproduces the same blueprint for the same seed" $ do
-      first <- runGenerated 11 simpleGraph (\_ run -> pure (graphulaBlueprint run))
-      second <- runGenerated 11 simpleGraph (\_ run -> pure (graphulaBlueprint run))
+    it "reproduces the same layout for the same seed" $ do
+      first <- runGenerated 11 simpleGraph (\_ run -> pure (graphulaLayout run))
+      second <- runGenerated 11 simpleGraph (\_ run -> pure (graphulaLayout run))
       first `shouldBe` second
 
-    it "draws a different blueprint for a different seed" $ do
-      first <- runGenerated 1 simpleGraph (\_ run -> pure (graphulaBlueprint run))
-      second <- runGenerated 2 simpleGraph (\_ run -> pure (graphulaBlueprint run))
+    it "draws a different layout for a different seed" $ do
+      first <- runGenerated 1 simpleGraph (\_ run -> pure (graphulaLayout run))
+      second <- runGenerated 2 simpleGraph (\_ run -> pure (graphulaLayout run))
       first `shouldNotBe` second
 
   describe "generationFailureSpec" $ do
@@ -104,16 +104,16 @@ spec = do
         flaky <- failingFirst 2 capabilities
         run <- runGraphulaT (graphulaConfig "retry" 5) flaky (node buildSchool () mempty)
         outcomeOf run `shouldBe` Nothing
-        length (blueprintLaid (graphulaBlueprint run)) `shouldBe` 1
+        length (layoutLaid (graphulaLayout run)) `shouldBe` 1
         schools <- selectRows @School backend
-        map (toJSON . entityVal) schools `shouldBe` map laidInputs (blueprintLaid (graphulaBlueprint run))
+        map (toJSON . entityVal) schools `shouldBe` map laidInputs (layoutLaid (graphulaLayout run))
 
     it "numbers committed bricks without gaps after retries" $
       withSqliteCapabilities migrateAll $ \_ capabilities -> do
         flaky <- failingFirst 3 capabilities
         run <- runGraphulaT (graphulaConfig "retry" 5) flaky simpleGraph
         outcomeOf run `shouldBe` Nothing
-        map laidId (blueprintLaid (graphulaBlueprint run)) `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
+        map laidId (layoutLaid (graphulaLayout run)) `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
 
   describe "NodeOptions" $ do
     it "applies edits right to left"
@@ -152,7 +152,7 @@ spec = do
           `shouldBe` map BrickKey ["school", "teacher", "course", "student", "student", "enrollment"]
         map recordId records `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
         fmap recordOutput (find ((== "b0") . recordId) records) `shouldBe` Just (toJSON (toSqlKey 1 :: SchoolId))
-        map recordInput records `shouldBe` map laidInputs (blueprintLaid (graphulaBlueprint run))
+        map recordInput records `shouldBe` map laidInputs (layoutLaid (graphulaLayout run))
 
     it "keeps the committed prefix when a later node fails"
       $ runGenerated
@@ -163,7 +163,7 @@ spec = do
         )
       $ \_ run -> do
         length (runLogRecords (graphulaLog run)) `shouldBe` 1
-        length (blueprintLaid (graphulaBlueprint run)) `shouldBe` 1
+        length (layoutLaid (graphulaLayout run)) `shouldBe` 1
 
   describe "idempotent spec" $ do
     it "reuses an existing entity at node time"
@@ -176,23 +176,23 @@ spec = do
         length <$> selectRows @School backend `shouldReturn` 1
         laidKeys run `shouldBe` map BrickKey ["school", "teacher", "student"]
 
-    it "shows reuse as a shared brick id in the dumped blueprint"
+    it "shows reuse as a shared brick id in the dumped layout"
       $ runGeneratedWith
         (\config -> config {graphulaIdempotent = True})
         0
         sharedSchool
       $ \_ run -> do
-        let slots = map (fmap toJSON . Map.lookup "school" . laidDependencies) (blueprintLaid (graphulaBlueprint run))
+        let slots = map (fmap toJSON . Map.lookup "school" . laidDependencies) (layoutLaid (graphulaLayout run))
         slots `shouldBe` [Nothing, Just (toJSON ("b0" :: Text)), Just (toJSON ("b0" :: Text))]
 
-    it "replays the idempotent blueprint to the same rows"
+    it "replays the idempotent layout to the same rows"
       $ runGeneratedWith
         (\config -> config {graphulaIdempotent = True})
         0
         sharedSchool
       $ \backend run -> do
         original <- tableRows backend
-        replay (graphulaBlueprint run) $ \replayed _ -> tableRows replayed `shouldReturn` original
+        replay (graphulaLayout run) $ \replayed _ -> tableRows replayed `shouldReturn` original
 
     it "fails the duplicate when not idempotent" $
       runGenerated 0 sharedSchool $ \_ run ->

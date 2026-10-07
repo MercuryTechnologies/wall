@@ -23,10 +23,10 @@ simpleGraph = do
   retry with a fresh input when the insert fails. Failures come back in the
   result as `GenerationFailure`. Pass `mempty` to keep the input random, or
   pin fields with `edit`, e.g. `edit (\school -> school {schoolName = "The University"})`.
-- Only committed bricks are recorded, so the blueprint and `RunLog` describe
+- Only committed bricks are recorded, so the layout and `RunLog` describe
   exactly what ran.
 - `graphulaIdempotent` makes a repeated `node` reuse the existing entity; the
-  blueprint shows the reuse as a shared brick id.
+  layout shows the reuse as a shared brick id.
 
 ## Session
 

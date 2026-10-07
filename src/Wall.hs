@@ -1,5 +1,5 @@
 module Wall (
-  module Wall.Blueprint,
+  module Wall.Layout,
   module Wall.Brick,
   module Wall.Cli,
   BrickId (..),
@@ -42,11 +42,11 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 
-import Wall.Blueprint
 import Wall.Brick
 import Wall.Cli
 import Wall.Dependencies
 import Wall.Json
+import Wall.Layout
 import Wall.Load
 import Wall.Mermaid
 import Wall.Registry
@@ -124,10 +124,10 @@ instance MonadWall GraphM where
 dependenciesFor :: (HasDependencies d) => Brick i d e c o -> PositionalReference d -> Dependencies d
 dependenciesFor _ = positionalDependencies
 
-graphOf :: Text -> Wall a -> Blueprint
+graphOf :: Text -> Wall a -> Layout
 graphOf name wall =
   let finalState = execState (runGraphM (wallTo wall)) (GraphState 0 [] Map.empty)
-   in Blueprint
-        { blueprintName = name
-        , blueprintLaid = reverse (graphLaid finalState)
+   in Layout
+        { layoutName = name
+        , layoutLaid = reverse (graphLaid finalState)
         }
