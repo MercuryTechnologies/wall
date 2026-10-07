@@ -8,28 +8,28 @@ import Wall
 import Wall.Graphula
 import Wall.Graphula.Support (runWall)
 
-university :: Int -> Wall (BrickRef EnrollmentId)
+university :: Int -> Wall (BrickReference EnrollmentId)
 university seed = do
   school <-
     layEdited
       (nodeBrick buildSchool)
       seed
       (\s -> s {schoolName = "The University"})
-      noDependencies
+      ()
   teacher <-
     layEdited
       (nodeBrick buildTeacher)
       (seed + 1)
       (\t -> t {teacherInputName = "Kilvin"})
-      (teacherDependencies school)
+      school
   student <-
     layEdited
       (nodeBrick buildStudent)
       (seed + 2)
       (\p -> p {studentInputName = "Kvothe"})
-      (studentDependencies school)
-  course <- layGenerated (nodeBrick buildCourse) (seed + 3) (courseDependencies school teacher)
-  layGenerated (nodeBrick buildEnrollment) (seed + 4) (enrollmentDependencies student course)
+      school
+  course <- layGenerated (nodeBrick buildCourse) (seed + 3) (school, teacher)
+  layGenerated (nodeBrick buildEnrollment) (seed + 4) (student, course)
 
 courseInputs :: Int -> [Value]
 courseInputs seed =

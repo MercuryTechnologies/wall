@@ -60,7 +60,7 @@ data GraphulaRun a = GraphulaRun
   deriving stock (Show, Eq)
 
 data Placed a = Placed
-  { placedRef :: BrickRef (Key a)
+  { placedReference :: BrickReference (Key a)
   , placedEntity :: Entity a
   }
 
@@ -214,7 +214,7 @@ place brick build wrap dedupe dependencies options = do
     commit input record key = liftState $ do
       state <- get
       let identifier = "b" <> T.pack (show (stateNext state))
-          placed = Placed (BrickRef (BrickId identifier)) (Entity key record)
+          placed = Placed (BrickReference (BrickId identifier)) (Entity key record)
           encoded = toJSON input :: Value
           laid =
             Laid
@@ -248,17 +248,17 @@ node ::
   forall a i d m.
   (SqlEntity a, Arbitrary i, ToJSON i, HasDependencies d, Monad m) =>
   (d -> i -> a) ->
-  Dependencies d ->
+  PositionalReference d ->
   NodeOptions i ->
   GraphulaT m (Placed a)
-node build = place (nodeBrick build) build id True
+node build references = place (nodeBrick build) build id True (positionalDependencies @d references)
 
 nodeKeyed ::
   forall a i d m.
   (SqlEntity a, Arbitrary i, ToJSON i, HasDependencies d, Monad m) =>
   (d -> i -> a) ->
   Key a ->
-  Dependencies d ->
+  PositionalReference d ->
   NodeOptions i ->
   GraphulaT m (Placed a)
-nodeKeyed build key = place (keyedNodeBrick build) build (Keyed key) False
+nodeKeyed build key references = place (keyedNodeBrick build) build (Keyed key) False (positionalDependencies @d references)

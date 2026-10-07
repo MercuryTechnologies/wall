@@ -35,21 +35,20 @@ deriveDependencies targetName = do
       (\index -> newName ("ref" ++ show (index :: Int)))
       [0 .. length slots - 1]
   dependenciesMap <- newName "dependenciesMap"
-  let typeBase = nameBase targetName
-      smartName = mkName (lowerFirst typeBase)
-      parameterType = \case
-        (SlotOne, elementType) -> AppT (ConT ''BrickRef) elementType
-        (SlotMany, elementType) -> AppT ListT (AppT (ConT ''BrickRef) elementType)
-      signatureType =
-        foldr
-          ((AppT . AppT ArrowT . parameterType) . snd)
-          (AppT (ConT ''Dependencies) (ConT targetName))
-          slots
+  let parameterType = \case
+        (SlotOne, elementType) -> AppT (ConT ''BrickReference) elementType
+        (SlotMany, elementType) -> AppT ListT (AppT (ConT ''BrickReference) elementType)
+      referenceType = case map (parameterType . snd) slots of
+        [single] -> single
+        parameterTypes -> foldl AppT (TupleT (length parameterTypes)) parameterTypes
+      argumentPattern = case argNames of
+        [single] -> VarP single
+        _ -> TupP (map VarP argNames)
       bondFunction = \case
         SlotOne -> 'bondOne
         SlotMany -> 'bondMany
       smartBody =
-        LamE (map VarP argNames) $
+        LamE [argumentPattern] $
           AppE (VarE 'mkDependenciesUnchecked) $
             ListE
               ( zipWith
@@ -103,16 +102,20 @@ deriveDependencies targetName = do
           Nothing
           []
           (AppT (ConT ''HasDependencies) (ConT targetName))
-          [ FunD
+          [ TySynInstD
+              ( TySynEqn
+                  Nothing
+                  (AppT (ConT ''PositionalReference) (ConT targetName))
+                  referenceType
+              )
+          , FunD 'positionalDependencies [Clause [] (NormalB smartBody) []]
+          , FunD
               'dependencyFields
               [Clause [WildP] (NormalB (ListE (map slotEntry slots))) []]
           , FunD 'buildDependencies [Clause [] (NormalB buildBody) []]
           ]
   pure
-    [ SigD smartName signatureType
-    , FunD smartName [Clause [] (NormalB smartBody) []]
-    , instanceDec
-    ]
+    [instanceDec]
 
 slotShape :: Type -> (SlotArity, Type)
 slotShape = \case

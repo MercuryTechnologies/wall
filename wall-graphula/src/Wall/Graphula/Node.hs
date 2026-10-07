@@ -56,21 +56,21 @@ exampleNode = exampleAt 0
 
 layGenerated ::
   forall i d e c o m.
-  (Arbitrary i, ToJSON i, MonadWall m) =>
+  (Arbitrary i, ToJSON i, HasDependencies d, MonadWall m) =>
   Brick i d e c o ->
   Int ->
-  Dependencies d ->
-  m (BrickRef o)
+  PositionalReference d ->
+  m (BrickReference o)
 layGenerated brick seed = lay brick (exampleAt seed)
 
 layEdited ::
   forall i d e c o m.
-  (Arbitrary i, ToJSON i, MonadWall m) =>
+  (Arbitrary i, ToJSON i, HasDependencies d, MonadWall m) =>
   Brick i d e c o ->
   Int ->
   (i -> i) ->
-  Dependencies d ->
-  m (BrickRef o)
+  PositionalReference d ->
+  m (BrickReference o)
 layEdited brick seed edit = lay brick (edit (exampleAt seed))
 
 registerNode ::

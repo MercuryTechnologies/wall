@@ -12,27 +12,27 @@ import Wall
 import Wall.Graphula
 import Wall.Graphula.Support (runWall)
 
-university :: Wall (BrickRef EnrollmentId)
+university :: Wall (BrickReference EnrollmentId)
 university = do
-  school <- lay (nodeBrick buildSchool) (School "The University") noDependencies
-  teacher <- lay (nodeBrick buildTeacher) (TeacherInput "Kilvin") (teacherDependencies school)
+  school <- lay (nodeBrick buildSchool) (School "The University") ()
+  teacher <- lay (nodeBrick buildTeacher) (TeacherInput "Kilvin") school
   course <-
     lay
       (nodeBrick buildCourse)
       (CourseInput "Artificery")
-      (courseDependencies school teacher)
-  student <- lay (nodeBrick buildStudent) (StudentInput "Kvothe") (studentDependencies school)
-  lay (nodeBrick buildEnrollment) EnrollmentInput (enrollmentDependencies student course)
+      (school, teacher)
+  student <- lay (nodeBrick buildStudent) (StudentInput "Kvothe") school
+  lay (nodeBrick buildEnrollment) EnrollmentInput (student, course)
 
-keyedTwice :: Wall (BrickRef SchoolId)
+keyedTwice :: Wall (BrickReference SchoolId)
 keyedTwice = do
-  _ <- lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) noDependencies
-  lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Medica")) noDependencies
+  _ <- lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
+  lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Medica")) ()
 
-twoSchools :: Wall (BrickRef SchoolId)
+twoSchools :: Wall (BrickReference SchoolId)
 twoSchools = do
-  _ <- lay (nodeBrick buildSchool) (School "The Archives") noDependencies
-  lay (nodeBrick buildSchool) (School "The Archives") noDependencies
+  _ <- lay (nodeBrick buildSchool) (School "The Archives") ()
+  lay (nodeBrick buildSchool) (School "The Archives") ()
 
 spec :: Spec
 spec = do

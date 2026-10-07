@@ -1,6 +1,6 @@
 module Wall.Dependencies (
   BrickId (..),
-  BrickRef (..),
+  BrickReference (..),
   Mortar (..),
   Bond (..),
   bondTargets,
@@ -18,7 +18,6 @@ module Wall.Dependencies (
   DependencyError (..),
   fieldAt,
   fieldsAt,
-  noDependencies,
   Proxy (..),
 ) where
 
@@ -35,7 +34,7 @@ import Type.Reflection (SomeTypeRep (..), TypeRep, typeRep)
 newtype BrickId = BrickId {brickIdText :: Text}
   deriving stock (Show, Eq, Ord)
 
-newtype BrickRef a = BrickRef BrickId
+newtype BrickReference a = BrickReference BrickId
 
 data Mortar = Mortar {mortarTarget :: BrickId, mortarRep :: SomeTypeRep}
   deriving stock (Show, Eq)
@@ -71,13 +70,13 @@ newtype Dependencies d = Dependencies (Map Text (Bond Mortar))
 mkDependenciesUnchecked :: [(Text, Bond Mortar)] -> Dependencies d
 mkDependenciesUnchecked = Dependencies . Map.fromList
 
-mortarOf :: forall a. (Typeable a) => BrickRef a -> Mortar
-mortarOf (BrickRef brickId) = Mortar brickId (SomeTypeRep (typeRep :: TypeRep a))
+mortarOf :: forall a. (Typeable a) => BrickReference a -> Mortar
+mortarOf (BrickReference brickId) = Mortar brickId (SomeTypeRep (typeRep :: TypeRep a))
 
-bondOne :: (Typeable a) => BrickRef a -> Bond Mortar
+bondOne :: (Typeable a) => BrickReference a -> Bond Mortar
 bondOne = Single . mortarOf
 
-bondMany :: (Typeable a) => [BrickRef a] -> Bond Mortar
+bondMany :: (Typeable a) => [BrickReference a] -> Bond Mortar
 bondMany = Course . map mortarOf
 
 mortarTargets :: Dependencies d -> Map Text (Bond Text)
@@ -90,6 +89,8 @@ mkText :: String -> Text
 mkText = T.pack
 
 class HasDependencies d where
+  type PositionalReference d
+  positionalDependencies :: PositionalReference d -> Dependencies d
   dependencyFields :: Proxy d -> [(Text, Slot)]
   buildDependencies :: Map Text (Bond Dynamic) -> Either DependencyError d
 
@@ -125,9 +126,8 @@ fromDynamicAt label dynamicValue = case fromDynamic dynamicValue of
           (dynTypeRep dynamicValue)
       )
 
-noDependencies :: Dependencies ()
-noDependencies = Dependencies Map.empty
-
 instance HasDependencies () where
+  type PositionalReference () = ()
+  positionalDependencies () = Dependencies Map.empty
   dependencyFields _ = []
   buildDependencies _ = Right ()

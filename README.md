@@ -1,0 +1,525 @@
+# wall
+
+> All in all, it was all just bricks in the wall
+
+- Pink Floyd
+
+wall is a Haskell library for describing how the things your system needs
+(users, teams, posts, ...) get created, and in what order. Use it to build
+fixtures in a test, seed an application, or expose your own blueprint-running CLI.
+
+- A **brick** describes how to create one kind of thing from inputs and the
+  outputs of other bricks.
+- **Capabilities** supply the effects: database writes, API calls, or updates
+  to an `IORef` in a test. You can use the same bricks with different capabilities.
+- A **blueprint** describes which bricks to create, their inputs, and their
+  dependencies. Build one in Haskell or supply it as JSON.
+- A **registry** connects brick names to their definitions and concrete capabilities.
+  The runner uses it to load and execute a blueprint.
+
+Building a blueprint does not execute it. You choose when to run it and which
+capabilities to give it. `wallMain` optionally exposes a registry as a CLI.
+
+## Using the library
+
+This example creates a user and a greeting for that user, with all effects
+stored in memory. It can run inside a test without a CLI or any files.
+
+### Define your bricks
+
+Save the following as `app/Example.hs`. The examples in this section belong
+to the same module.
+
+```haskell
+{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeFamilies #-}
+
+module Example where
+
+import Control.Monad (unless)
+import Data.Aeson (FromJSON, ToJSON, toJSON)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Text (Text)
+import qualified Data.Text as T
+import GHC.Generics (Generic)
+import Wall.TH
+
+data UserInput = UserInput { fullName :: Text, email :: Text }
+  deriving (Eq, Show, Generic)
+
+-- You could use template haskell instead of Generic here
+instance FromJSON UserInput
+instance ToJSON UserInput
+
+newtype UserOutput = UserOutput { userEmail :: Text }
+  deriving (Generic)
+
+instance ToJSON UserOutput
+
+newtype UserCapabilities m = UserCapabilities
+  { createUser :: UserInput -> m (Either Text UserOutput)
+  }
+
+user :: Brick UserInput () Text UserCapabilities UserOutput
+user = Brick
+  { brickKey = BrickKey "user"
+  , brickDescription = "Create a user"
+  , brickInputValidation = const valid
+  , brickValidation = \input () ->
+      check (T.isInfixOf "@" (email input)) "Invalid email"
+  , brickUniqueBy = \input -> Just (UniqueKey (email input))
+  , brickBuild = \capabilities input () -> createUser capabilities input
+  }
+
+newtype GreetingInput = GreetingInput { text :: Text }
+  deriving (Generic)
+
+instance FromJSON GreetingInput
+instance ToJSON GreetingInput
+
+data GreetingDependencies = GreetingDependencies
+  { greetingDependenciesUser :: UserOutput
+  }
+
+-- See the FAQ below if you don't want to use template haskell.
+-- This enables us to write 'Blueprint's in regular `do` syntax.
+$(deriveDependencies ''GreetingDependencies)
+
+newtype GreetingCapabilities m = GreetingCapabilities
+  { createGreeting :: GreetingInput -> UserOutput -> m (Either Text Text)
+  }
+
+greeting :: Brick GreetingInput GreetingDependencies Text GreetingCapabilities Text
+greeting = Brick
+  { brickKey = BrickKey "greeting"
+  , brickDescription = "Greet a user"
+  , brickInputValidation = const valid
+  , brickValidation = \input _ -> check (text input /= "") "Empty greeting"
+  , brickUniqueBy = const Nothing
+  , brickBuild = \capabilities input dependencies ->
+      createGreeting capabilities input (greetingDependenciesUser dependencies)
+  }
+```
+
+`Brick input dependencies error capabilities output` keeps the domain types
+explicit. Here errors are `Text`; your application can use its own error type.
+Registered inputs need `FromJSON` and `ToJSON` instances, and outputs and errors
+need `ToJSON` instances.
+
+`deriveDependencies` generates the `HasDependencies` instance, including its
+`PositionalReference`: the references `lay` expects for the brick's
+dependencies, in field order. It derives the slot name `user` from
+`greetingDependenciesUser`. One dependency takes a bare `BrickReference`, several take a
+tuple, and a brick without dependencies uses `()` for both the dependencies and
+the reference. List-valued dependency fields take a list of references.
+
+### Compose a blueprint
+
+Continue `app/Example.hs` with:
+
+```haskell
+helloBlueprint :: Blueprint
+helloBlueprint = graphOf "hello" $ do
+  syd <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") () -- no dependencies
+  lay greeting (GreetingInput "Hello") syd
+```
+
+`lay` returns a typed `BrickReference`, not the created user. Passing that reference
+as the greeting's dependency connects the two bricks. The runner supplies the
+actual `UserOutput` when it executes the greeting.
+
+You can extract shared compositions into functions returning `Wall (BrickReference a)`
+and combine them with `do` notation before calling `graphOf`.
+
+### Supply capabilities and run
+
+Finish `app/Example.hs` with:
+
+```haskell
+registryFor :: IORef [UserInput] -> IORef [Text] -> BrickRegistry
+registryFor users greetings =
+  registerBrick greeting greetingCapabilities (GreetingInput "Hello")
+    $ registerBrick user userCapabilities (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+    $ emptyBricks
+  where
+    userCapabilities = UserCapabilities $ \input -> do
+      modifyIORef' users (++ [input])
+      pure (Right (UserOutput (email input)))
+    greetingCapabilities = GreetingCapabilities $ \input output -> do
+      let message = text input <> ", " <> userEmail output
+      modifyIORef' greetings (++ [message])
+      pure (Right message)
+
+runExample :: IO ()
+runExample = do
+  users <- newIORef []
+  greetings <- newIORef []
+  result <- runBlueprint (registryFor users greetings) (toJSON helloBlueprint)
+  case result of
+    Left errors -> fail (show errors)
+    Right report -> case runLogFailure (reportLog report) of
+      Just failure -> fail (T.unpack (describeRunError failure))
+      Nothing -> do
+        actualUsers <- readIORef users
+        actualGreetings <- readIORef greetings
+        unless (actualUsers == [UserInput "Syd Barrett" "syd@pinkfloyd.test"])
+          (fail "Unexpected users")
+        unless (actualGreetings == ["Hello, syd@pinkfloyd.test"])
+          (fail "Unexpected greetings")
+```
+
+`registerBrick` takes a brick, its capabilities in `IO`, and an example input
+for its catalog entry. That example is documentation for callers, not a default
+input or an instruction to create anything. Brick keys must be unique in a registry.
+
+The `IORef`s belong to the caller, so a test can allocate fresh state, run a
+blueprint, and assert on the results. For a database-backed run, register
+capabilities that use your database connection instead.
+
+### Build the example
+
+Create `app/Main.hs`:
+
+```haskell
+module Main where
+
+import Example (runExample)
+
+main :: IO ()
+main = runExample
+```
+
+Add an executable stanza to your project's Cabal file:
+
+```cabal
+executable seed-example
+  main-is: Main.hs
+  hs-source-dirs: app
+  other-modules: Example
+  build-depends: base, aeson, text, wall
+  default-language: Haskell2010
+```
+
+Make the `wall` library available to your project. For local development, include
+your project and a checkout of wall in `cabal.project`, for example:
+
+```cabal
+packages:
+  .
+  ../wall
+```
+
+Then `cabal run seed-example` runs the in-memory example and checks its results.
+A test suite can depend on the same packages and call `runExample`, or replace
+its checks with assertions from your test framework.
+
+## Sharing bricks with `ensure`
+
+`lay` always adds a new blueprint entry. Use `ensure` when independently composed
+fixtures should share an entry, such as two teams needing the same user.
+
+`ensure` uses `brickUniqueBy` to look up an earlier **ensured** entry within the
+current `graphOf` call:
+
+- Matching brick key, unique key, and JSON inputs reuse the existing reference.
+- Matching keys with different inputs raise an error during blueprint construction.
+- `Nothing` from `brickUniqueBy` makes `ensure` behave like `lay`.
+
+Keys are scoped to the brick, so a prefix such as `"email:"` is optional. The
+reuse check compares inputs, not dependencies; the first ensured entry keeps
+its dependencies. Entries added with `lay` do not populate this lookup.
+
+This is blueprint-building reuse. It does not look up existing database rows or
+deduplicate a JSON blueprint during execution. Your capabilities decide how to
+handle objects that already exist.
+
+## Blueprints as data
+
+The `helloBlueprint` above encodes to this JSON. `graphOf` assigns ids in order:
+`b0`, `b1`, and so on.
+
+```json
+{
+  "name": "hello",
+  "laid": [
+    {
+      "id": "b0",
+      "brick": "user",
+      "inputs": { "fullName": "Syd Barrett", "email": "syd@pinkfloyd.test" },
+      "dependencies": {}
+    },
+    {
+      "id": "b1",
+      "brick": "greeting",
+      "inputs": { "text": "Hello" },
+      "dependencies": { "user": "b0" }
+    }
+  ]
+}
+```
+
+Save it as `hello.wall.json` to use it with a CLI. Hand-written blueprints may
+use descriptive ids such as `syd` and `hi`, provided references match. A single
+dependency is an id; a list-valued dependency is an array of ids.
+
+Entries must appear after their dependencies. Loading checks this order rather
+than sorting the blueprint for you.
+
+### Loading, validation, and execution
+
+The library exposes two execution paths:
+
+| API | Purpose |
+| --- | --- |
+| `loadBlueprint registry value` | Validate JSON against a registry without running capabilities; return load errors or `[Loaded]`. |
+| `runLoaded loaded` | Execute loaded entries; return a `RunOutcome` with successful records and an optional failure. |
+| `runBlueprint registry value` | Load and execute in one call; return load errors or a `RunReport`. |
+
+Both execution paths use the same runner. `runBlueprint` accepts an Aeson
+`Value`, so use `toJSON` for a Haskell blueprint or Aeson's `eitherDecode` for
+JSON read from a file.
+
+Loading checks brick names, input decoding, unique ids, dependency slots, target
+types, arity, and ordering. It does not invoke capabilities. At execution time,
+`brickValidation` checks the input together with actual dependency outputs before
+`brickBuild` runs.
+
+Currently, `brickInputValidation` is not invoked by the loader or runner. Put
+checks that must execute in `brickValidation`, as the example does above.
+
+### Results and failures
+
+`Left` from `runBlueprint` means loading failed and no bricks ran. `Right report`
+means execution was attempted; inspect `runLogFailure (reportLog report)` to
+determine whether it succeeded.
+
+- A run log records each successful brick's id, key, input, and output, plus an
+  optional failure.
+- Execution stops at the first reported failure. Earlier effects are not rolled
+  back, and a failing capability may itself have performed effects.
+- On execution failure, `reportPrefix` contains a blueprint of the successful
+  entries. It is not a checkpoint that skips work when replayed.
+- With `runLoaded`, inspect `runFailure` and `runRecords`; `runCommitted` provides
+  successful outputs keyed by brick id.
+- Exceptions thrown by capabilities propagate rather than becoming recorded brick
+  errors. Return `Left` from a capability to report a domain failure through wall.
+
+The library returns these values without writing files. Replaying a blueprint
+executes its capabilities again; use fresh state or implement appropriate reuse
+in those capabilities.
+
+## Building your own CLI
+
+`wallMain :: BrickRegistry -> IO ()` exposes your registered bricks as a command
+line program. Continue the example by creating `app/Cli.hs`:
+
+```haskell
+module Main where
+
+import Data.IORef (newIORef)
+import Example (registryFor)
+import Wall (wallMain)
+
+main :: IO ()
+main = do
+  users <- newIORef []
+  greetings <- newIORef []
+  wallMain (registryFor users greetings)
+```
+
+Add another executable stanza:
+
+```cabal
+executable seed-cli
+  main-is: Cli.hs
+  hs-source-dirs: app
+  other-modules: Example
+  build-depends: base, aeson, text, wall
+  default-language: Haskell2010
+```
+
+Now you can inspect the catalog and run the JSON above:
+
+```sh
+cabal run seed-cli -- catalog
+cabal run seed-cli -- lint hello.wall.json
+cabal run seed-cli -- run hello.wall.json
+```
+
+This example's state lasts only for one invocation. A persistent CLI would
+acquire a database connection or API client and supply those capabilities before
+calling `wallMain`.
+
+### Commands
+
+Pass these subcommands to your executable (`cabal run seed-cli --` above):
+
+| Command | What it does |
+| --- | --- |
+| `catalog` | Print the registered bricks, input examples, and dependency types as JSON. |
+| `lint BLUEPRINT` | Load and validate a blueprint against this registry. |
+| `run BLUEPRINT` | Execute it and write `BLUEPRINT.runlog.json`. |
+| `mermaid BLUEPRINT` | Print a dependency flowchart. |
+| `template BLUEPRINT` | Print an input template. |
+| `splice BLUEPRINT FILL` | Apply a fill file and print the resulting blueprint. |
+| `graph BLUEPRINT` | Print the JSON in compact form. |
+| `skill` | Print where to fetch the LLM skill. |
+
+On a reported execution failure, `run` also writes
+`BLUEPRINT.prefix.wall.json` and exits unsuccessfully. Load failures produce
+neither a new log nor a prefix. Override destinations with `--log FILE` and
+`--prefix FILE` on `run`.
+
+### More than one executable
+
+A repository can expose several wall-based CLIs. Each program chooses its own
+registry, capabilities, configuration, and extra commands. Catalogs belong to
+those programs; there is no single global wall catalog.
+
+Document each executable's purpose and invocation (`cabal run NAME --`,
+`nix run .#NAME --`, or an installed binary). Call its `catalog` command to
+discover the bricks it actually supports. A blueprint can be shared between
+programs only when their registered bricks have compatible keys, inputs, and
+dependency types; the effects depend on the selected capabilities.
+
+## Examples in this repository
+
+This repository exposes two CLI programs:
+
+| Program | Purpose | Inspect its catalog |
+| --- | --- | --- |
+| `wall` | In-memory demo with `user`, `team`, `post`, and `band` bricks. | `nix run .#wall -- catalog` |
+| `wall-graphula` | Generate entity graphs and replay blueprints against SQLite. | `nix run .#wall-graphula -- catalog` |
+
+From a checkout, you can also use `cabal run wall --` or
+`cabal run wall-graphula --`. The default flake package is the in-memory demo:
+`nix run .# -- catalog`. Without a checkout, use
+`nix run gitlab:chiroptical/wall -- catalog`.
+
+The demo's dependencies are:
+
+```mermaid
+flowchart LR
+  user -->|admin, member| team
+  user -->|author| post
+  team -->|team| post
+  user -->|manager, members| band
+```
+
+`wall-graphula` shows that wall can also be the foundation for a higher-level
+fixture library. It reimplements graphula-style composition on top of bricks:
+generate inputs with `Arbitrary`, constrain or override them, insert entities,
+and connect their dependencies. Those choices belong to the layer above wall;
+the bricks and capabilities provide the underlying building blocks.
+
+The interesting addition is that a generated fixture becomes a blueprint. The
+successful creations are recorded as concrete inputs and dependencies, so you
+can inspect the result, check it into version control, edit it, or replay it
+against a fresh database without rerunning the random generator. A fixture
+created through a Haskell API becomes data that the CLI and other tools can use.
+
+See [wall-graphula](wall-graphula/README.md) for a complete generation and replay
+session, including its `generate` and `rows` commands and `WALL_DB` configuration.
+
+For library usage with larger fixtures, see
+[`test/Wall/Fixture.hs`](test/Wall/Fixture.hs) and
+[`test/Wall/RunnerSpec.hs`](test/Wall/RunnerSpec.hs).
+
+## Using an LLM
+
+You define the building blocks; an LLM can invent new ways to compose them.
+It is not limited to scenarios already written in Haskell. By reading
+the catalog's brick descriptions, input examples, and dependency types, it can
+construct a new blueprint and supply realistic inputs from a natural-language
+description, without adding application code.
+
+For example, with the demo bricks you could ask:
+
+> Create a small music magazine with an editor and three writers. Give each
+> writer a team with the editor as admin, and two posts with realistic titles
+> and bodies about different music genres.
+
+The catalog provides the vocabulary of users, teams, and posts. The LLM chooses
+how many to create, how to connect them, and what names, email addresses, titles,
+and bodies fit the scenario. That particular composition need not exist anywhere
+in your source code: the blueprint is the new scenario.
+
+This lets you use the same bricks for hand-written tests, generated fixtures,
+and bespoke datasets described in conversation. The resulting JSON can be
+reviewed, adjusted, saved, and replayed through the same capabilities as any
+other blueprint. The bricks define the available operations and validation;
+the LLM supplies the composition and inputs.
+
+Expose your bricks through a CLI built with `wallMain`, then give the LLM the
+program's invocation and purpose. If your repository exposes several programs,
+identify their catalogs separately so it can choose the appropriate one.
+
+The workflow is to inspect that program's `catalog`, compose a blueprint, lint
+it, and run it with the same program. Its `skill` command points to
+[`docs/SKILL.md`](docs/SKILL.md).
+
+## FAQ
+
+### What if I don't want to use Template Haskell?
+
+`deriveDependencies` only writes a `HasDependencies` instance for you, so you
+can write it yourself. For the `GreetingDependencies` record above:
+
+```haskell
+instance HasDependencies GreetingDependencies where
+  type PositionalReference GreetingDependencies = BrickReference UserOutput
+
+  positionalDependencies reference =
+    mkDependenciesUnchecked [("user", bondOne reference)]
+
+  dependencyFields _ =
+    [("user", Slot SlotOne (someRep (Proxy @UserOutput)))]
+
+  buildDependencies dependencies =
+    GreetingDependencies <$> fieldAt "user" dependencies
+```
+
+You still need `TypeFamilies`, but not `TemplateHaskell`. Each member plays
+one part:
+
+- `PositionalReference` is what you pass to `lay` for this brick: a bare
+  `BrickReference` for one dependency, a tuple for several, `()` for none.
+- `positionalDependencies` turns that into named slots. Use `bondOne` for a
+  single reference and `bondMany` for a list.
+- `dependencyFields` describes each slot's name, arity (`SlotOne` or
+  `SlotMany`) and output type. Linting and `catalog` use it.
+- `buildDependencies` reads the resolved outputs back into your record, with
+  `fieldAt` for a single slot and `fieldsAt` for a list.
+
+With several slots, the reference is a tuple in the same order, and the last
+member chains the lookups:
+
+```haskell
+instance HasDependencies BandDependencies where
+  type PositionalReference BandDependencies =
+    (BrickReference UserOutput, [BrickReference UserOutput])
+
+  positionalDependencies (manager, members) =
+    mkDependenciesUnchecked
+      [("manager", bondOne manager), ("members", bondMany members)]
+
+  dependencyFields _ =
+    [ ("manager", Slot SlotOne (someRep (Proxy @UserOutput)))
+    , ("members", Slot SlotMany (someRep (Proxy @UserOutput)))
+    ]
+
+  buildDependencies dependencies =
+    BandDependencies
+      <$> fieldAt "manager" dependencies
+      <*> fieldsAt "members" dependencies
+```
+
+The slot names, arities and types must agree across the three members, and
+the compiler does not check that. A mismatch shows up when you lint or run the
+blueprint. Deriving them avoids that, and it is the reason to prefer
+`deriveDependencies` when you can. Writing the instance by hand also lets you
+use slot names that are not a prefix-stripped field name, or a dependency type
+that is not a record.

@@ -61,7 +61,7 @@ spec = do
 
     it "echoes: every laid brick reaches its capabilities, so a repeated lay hits the duplicate check" $ do
       let repeated = graphOf "repeated" $ do
-            replicateM_ 3 (lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies)
+            replicateM_ 3 (lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ())
       length (blueprintLaid repeated) `shouldBe` 3
       (world, outcome) <- runWall (blueprintLaid repeated)
       runFailure outcome
@@ -73,11 +73,11 @@ spec = do
 
     it "don't leave me now: ensure reuses by brick id, so one laid brick creates one user" $ do
       let ensured = graphOf "ensured" $ do
-            admin <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
-            member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") noDependencies
-            seeded <- lay team (TeamInput "Pink Floyd") (teamDependencies admin member)
-            author <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
-            lay post (PostInput "Echoes" "Overhead the albatross") (postDependencies author seeded)
+            admin <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") ()
+            seeded <- lay team (TeamInput "Pink Floyd") (admin, member)
+            author <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            lay post (PostInput "Echoes" "Overhead the albatross") (author, seeded)
       map laidId (blueprintLaid ensured) `shouldBe` ["b0", "b1", "b2", "b3"]
       (world, outcome) <- runWall (blueprintLaid ensured)
       runFailure outcome `shouldBe` Nothing
@@ -108,8 +108,8 @@ spec = do
 
     it "an empty list slot loads, and the brick's own validation decides" $ do
       let solo = graphOf "solo" $ do
-            manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") noDependencies
-            lay band (BandInput "Pink Floyd") (bandDependencies manager [])
+            manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
+            lay band (BandInput "Pink Floyd") (manager, [])
       (world, outcome) <- runWall (blueprintLaid solo)
       runFailure outcome
         `shouldBe` Just
@@ -119,8 +119,8 @@ spec = do
 
     it "the thin ice: brick validation fails before any capabilities mutation" $ do
       let solo = graphOf "solo" $ do
-            only <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") noDependencies
-            _ <- lay team (TeamInput "One Man Band") (teamDependencies only only)
+            only <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ()
+            _ <- lay team (TeamInput "One Man Band") (only, only)
             pure ()
       (world, outcome) <- runWall (blueprintLaid solo)
       runFailure outcome

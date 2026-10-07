@@ -12,7 +12,7 @@ module Wall.Runner (
 ) where
 
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.Trans.Except (except, runExceptT, withExceptT)
+import Control.Monad.Trans.Except (ExceptT, except, runExceptT, withExceptT)
 import Data.Aeson (Result (..), ToJSON (..), Value, encode, fromJSON, object, (.=))
 import Data.Dynamic (Dynamic, toDyn)
 import Data.List.NonEmpty (NonEmpty)
@@ -197,6 +197,7 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
   where
     runError = RunError loadedId (brickKey loadedBrick)
 
+    orFail :: (x -> RunCause) -> Either x a -> ExceptT RunError IO a
     orFail cause = withExceptT (runError . cause) . except
 
     resolveSlot slot =

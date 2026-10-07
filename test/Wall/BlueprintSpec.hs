@@ -69,21 +69,21 @@ spec = do
 
     it "in the flesh: ensure dedupes identical inputs by uniqueBy" $ do
       let blueprint = graphOf "in-the-flesh" $ do
-            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
-            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
+            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             pure ()
       length (blueprintLaid blueprint) `shouldBe` 1
 
     it "goodbye blue sky: ensure errors on conflicting inputs with the same unique key" $ do
       let blueprint = graphOf "goodbye-blue-sky" $ do
-            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
-            _ <- ensure user (UserInput "Syd Barrett" "roger@pinkfloyd.test") noDependencies
+            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            _ <- ensure user (UserInput "Syd Barrett" "roger@pinkfloyd.test") ()
             pure ()
       evaluate (length (blueprintLaid blueprint)) `shouldThrow` anyErrorCall
 
     it "one of my turns: distinct unique keys create distinct bricks" $ do
       let blueprint = graphOf "one-of-my-turns" $ do
-            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
-            _ <- ensure user (UserInput "David Gilmour" "david@pinkfloyd.test") noDependencies
+            _ <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            _ <- ensure user (UserInput "David Gilmour" "david@pinkfloyd.test") ()
             pure ()
       length (blueprintLaid blueprint) `shouldBe` 2

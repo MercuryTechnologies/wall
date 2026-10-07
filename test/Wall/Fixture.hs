@@ -6,9 +6,7 @@ module Wall.Fixture (
   TeamInput (..),
   PostInput (..),
   TeamDependencies,
-  teamDependencies,
   PostDependencies,
-  postDependencies,
   UserId (..),
   UserOutput (..),
   UserError (..),
@@ -24,7 +22,6 @@ module Wall.Fixture (
   band,
   BandInput (..),
   BandDependencies,
-  bandDependencies,
   BandId (..),
   BandOutput (..),
   BandError (..),
@@ -303,31 +300,31 @@ identifier :: Char -> [a] -> Text
 identifier prefix things = T.pack (prefix : show (length things))
 
 data Seeded = Seeded
-  { seededAdmin :: BrickRef UserOutput
-  , seededMember :: BrickRef UserOutput
-  , seededTeam :: BrickRef TeamOutput
+  { seededAdmin :: BrickReference UserOutput
+  , seededMember :: BrickReference UserOutput
+  , seededTeam :: BrickReference TeamOutput
   }
 
 seedTeam :: Wall Seeded
 seedTeam = do
-  admin <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") noDependencies
-  member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") noDependencies
-  seeded <- lay team (TeamInput "Pink Floyd") (teamDependencies admin member)
+  admin <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+  member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") ()
+  seeded <- lay team (TeamInput "Pink Floyd") (admin, member)
   pure Seeded {seededAdmin = admin, seededMember = member, seededTeam = seeded}
 
-welcome :: Seeded -> Wall (BrickRef PostOutput)
+welcome :: Seeded -> Wall (BrickReference PostOutput)
 welcome Seeded {..} =
   lay
     post
     (PostInput "Another Brick in the Wall, Part II" "We don't need no education")
-    (postDependencies seededAdmin seededTeam)
+    (seededAdmin, seededTeam)
 
-seedPost :: Wall (BrickRef PostOutput)
+seedPost :: Wall (BrickReference PostOutput)
 seedPost = seedTeam >>= welcome
 
-seedBand :: Wall (BrickRef BandOutput)
+seedBand :: Wall (BrickReference BandOutput)
 seedBand = do
-  manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") noDependencies
+  manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
   members <-
     forM
       [ UserInput "Syd Barrett" "syd@pinkfloyd.test"
@@ -335,8 +332,8 @@ seedBand = do
       , UserInput "Richard Wright" "rick@pinkfloyd.test"
       , UserInput "Nick Mason" "nick@pinkfloyd.test"
       ]
-      (\input -> lay user input noDependencies)
-  lay band (BandInput "Pink Floyd") (bandDependencies manager members)
+      (\input -> lay user input ())
+  lay band (BandInput "Pink Floyd") (manager, members)
 
 seedBandJson :: ByteString
 seedBandJson =

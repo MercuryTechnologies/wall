@@ -79,11 +79,11 @@ spec = do
   describe "runCommand" $ do
     let withFiles action = do
           directory <- getTemporaryDirectory
-          let blueprintFile = directory </> "wall-run-log-spec.wall"
+          let blueprintFile = directory </> "wall-run-log-spec.wall.json"
               paths =
                 RunPaths
                   { runPathsLog = blueprintFile <> ".runlog.json"
-                  , runPathsPrefix = blueprintFile <> ".prefix.wall"
+                  , runPathsPrefix = blueprintFile <> ".prefix.wall.json"
                   }
               cleanup = mapM_ removeIfPresent [blueprintFile, runPathsLog paths, runPathsPrefix paths]
               removeIfPresent file = doesFileExist file >>= \present -> when present (removeFile file)
