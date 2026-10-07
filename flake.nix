@@ -41,9 +41,10 @@
         pkgs:
         let
           wall = pkgs.callPackage ./wall.nix { };
+          wall-graphula = pkgs.callPackage ./wall-graphula.nix { };
         in
         {
-          inherit wall;
+          inherit wall wall-graphula;
           default = wall;
         }
       );
@@ -52,6 +53,7 @@
         pkgs:
         let
           wall = pkgs.callPackage ./wall.nix { };
+          wall-graphula = pkgs.callPackage ./wall-graphula.nix { };
         in
         {
           hlint =
@@ -74,11 +76,12 @@
               }
               ''
                 cd ${self}
-                find src test -name '*.hs' -exec fourmolu --mode check {} +
+                find src test wall-graphula/src wall-graphula/test -name '*.hs' -exec fourmolu --mode check {} +
                 nixfmt --check .
                 touch $out
               '';
           test = pkgs.haskell.lib.doCheck wall;
+          test-wall-graphula = pkgs.haskell.lib.doCheck wall-graphula;
         }
       );
     };

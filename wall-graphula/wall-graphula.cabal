@@ -1,0 +1,109 @@
+cabal-version: 1.12
+
+-- This file has been generated from package.yaml by hpack version 0.38.3.
+--
+-- see: https://github.com/sol/hpack
+
+name:           wall-graphula
+version:        0.0.1
+build-type:     Simple
+
+library
+  exposed-modules:
+      Wall.Graphula
+      Wall.Graphula.Entities
+      Wall.Graphula.Entity
+      Wall.Graphula.Node
+      Wall.Graphula.Sqlite
+  other-modules:
+      Paths_wall_graphula
+  hs-source-dirs:
+      src
+  default-extensions:
+      AllowAmbiguousTypes
+      ConstraintKinds
+      DeriveFunctor
+      DeriveGeneric
+      DeriveTraversable
+      DerivingStrategies
+      ExistentialQuantification
+      FlexibleContexts
+      FlexibleInstances
+      GeneralizedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RankNTypes
+      ScopedTypeVariables
+      StandaloneDeriving
+      TemplateHaskell
+      TypeApplications
+      TypeFamilies
+      TypeOperators
+      UndecidableInstances
+  build-depends:
+      QuickCheck
+    , aeson
+    , base >=4.7 && <5
+    , containers
+    , monad-logger
+    , persistent
+    , persistent-sqlite
+    , template-haskell
+    , text
+    , transformers
+    , unliftio
+    , wall
+  default-language: Haskell2010
+
+test-suite wall-graphula-test
+  type: exitcode-stdio-1.0
+  main-is: Spec.hs
+  other-modules:
+      Wall.Graphula.EntitySpec
+      Wall.Graphula.GenerationSpec
+      Wall.Graphula.Support
+      Paths_wall_graphula
+  hs-source-dirs:
+      test
+  default-extensions:
+      AllowAmbiguousTypes
+      ConstraintKinds
+      DeriveFunctor
+      DeriveGeneric
+      DeriveTraversable
+      DerivingStrategies
+      ExistentialQuantification
+      FlexibleContexts
+      FlexibleInstances
+      GeneralizedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RankNTypes
+      ScopedTypeVariables
+      StandaloneDeriving
+      TemplateHaskell
+      TypeApplications
+      TypeFamilies
+      TypeOperators
+      UndecidableInstances
+  build-depends:
+      QuickCheck
+    , aeson
+    , base >=4.7 && <5
+    , containers
+    , hspec
+    , hspec-discover
+    , monad-logger
+    , persistent
+    , persistent-sqlite
+    , template-haskell
+    , text
+    , transformers
+    , unliftio
+    , wall
+    , wall-graphula
+  default-language: Haskell2010

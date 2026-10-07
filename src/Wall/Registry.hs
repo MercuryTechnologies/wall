@@ -20,7 +20,7 @@ import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Typeable (Typeable)
-import Type.Reflection (SomeTypeRep (..), TypeRep, someTypeRepTyCon, tyConName, typeRep)
+import Type.Reflection (SomeTypeRep (..), TypeRep, typeRep)
 
 import Wall.Brick (Brick (..), BrickKey (..))
 import Wall.Dependencies (HasDependencies (..), Slot (..), SlotArity (..))
@@ -80,7 +80,7 @@ brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c 
 brickDependencyFields _ = dependencyFields (Proxy @d)
 
 typeName :: SomeTypeRep -> Text
-typeName typeRepresentation = T.pack (tyConName (someTypeRepTyCon typeRepresentation))
+typeName = T.pack . show
 
 slotTypeName :: Slot -> Text
 slotTypeName Slot {slotArity, slotRep} = case slotArity of
