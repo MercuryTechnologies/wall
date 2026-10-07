@@ -2,6 +2,8 @@ module Wall.Graphula.Sqlite (
   sqliteEntityCapabilities,
   withSqliteCapabilities,
   withSqliteBackend,
+  withSqliteBackendAt,
+  withSqliteCapabilitiesAt,
   selectRows,
 ) where
 
@@ -14,7 +16,6 @@ import Database.Persist (Entity, Key, PersistEntity, PersistEntityBackend, check
 import Database.Persist.Sql (Migration, SqlBackend, runMigrationQuiet, runSqlConn)
 import Database.Persist.Sqlite (withSqliteConn)
 import UnliftIO.Exception (tryAny)
-
 import Wall.Graphula.Entity (EntityCapabilities (..), SqlEntity)
 
 sqliteEntityCapabilities :: SqlBackend -> EntityCapabilities IO
@@ -50,15 +51,21 @@ attempt backend action =
     Left exception -> pure (Left (T.pack (show exception)))
     Right result -> pure result
 
-withSqliteBackend :: Migration -> (SqlBackend -> IO a) -> IO a
-withSqliteBackend migration action =
-  runNoLoggingT . withSqliteConn ":memory:" $ \backend -> liftIO $ do
+withSqliteBackendAt :: Text -> Migration -> (SqlBackend -> IO a) -> IO a
+withSqliteBackendAt path migration action =
+  runNoLoggingT . withSqliteConn path $ \backend -> liftIO $ do
     _ <- runSqlConn (runMigrationQuiet migration) backend
     action backend
 
+withSqliteBackend :: Migration -> (SqlBackend -> IO a) -> IO a
+withSqliteBackend = withSqliteBackendAt ":memory:"
+
+withSqliteCapabilitiesAt :: Text -> Migration -> (SqlBackend -> EntityCapabilities IO -> IO a) -> IO a
+withSqliteCapabilitiesAt path migration action =
+  withSqliteBackendAt path migration $ \backend -> action backend (sqliteEntityCapabilities backend)
+
 withSqliteCapabilities :: Migration -> (SqlBackend -> EntityCapabilities IO -> IO a) -> IO a
-withSqliteCapabilities migration action =
-  withSqliteBackend migration $ \backend -> action backend (sqliteEntityCapabilities backend)
+withSqliteCapabilities = withSqliteCapabilitiesAt ":memory:"
 
 selectRows :: (PersistEntity a, PersistEntityBackend a ~ SqlBackend) => SqlBackend -> IO [Entity a]
 selectRows = runSqlConn (selectList [] [])

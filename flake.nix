@@ -76,7 +76,7 @@
               }
               ''
                 cd ${self}
-                find src test wall-graphula/src wall-graphula/test -name '*.hs' -exec fourmolu --mode check {} +
+                find src test wall-graphula/src wall-graphula/test wall-graphula/app -name '*.hs' -exec fourmolu --mode check {} +
                 nixfmt --check .
                 touch $out
               '';

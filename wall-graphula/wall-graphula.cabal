@@ -13,7 +13,11 @@ library
       Wall.Graphula
       Wall.Graphula.Entities
       Wall.Graphula.Entity
+      Wall.Graphula.Failure
+      Wall.Graphula.Monad
       Wall.Graphula.Node
+      Wall.Graphula.Options
+      Wall.Graphula.Simple
       Wall.Graphula.Sqlite
   other-modules:
       Paths_wall_graphula
@@ -57,12 +61,60 @@ library
     , wall
   default-language: Haskell2010
 
+executable wall-graphula
+  main-is: Main.hs
+  other-modules:
+      Paths_wall_graphula
+  hs-source-dirs:
+      app
+  default-extensions:
+      AllowAmbiguousTypes
+      ConstraintKinds
+      DeriveFunctor
+      DeriveGeneric
+      DeriveTraversable
+      DerivingStrategies
+      ExistentialQuantification
+      FlexibleContexts
+      FlexibleInstances
+      GeneralizedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RankNTypes
+      ScopedTypeVariables
+      StandaloneDeriving
+      TemplateHaskell
+      TypeApplications
+      TypeFamilies
+      TypeOperators
+      UndecidableInstances
+  build-depends:
+      QuickCheck
+    , aeson
+    , base >=4.7 && <5
+    , bytestring
+    , containers
+    , monad-logger
+    , persistent
+    , persistent-sqlite
+    , template-haskell
+    , text
+    , transformers
+    , unliftio
+    , wall
+    , wall-graphula
+  default-language: Haskell2010
+
 test-suite wall-graphula-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
       Wall.Graphula.EntitySpec
       Wall.Graphula.GenerationSpec
+      Wall.Graphula.ParitySpec
+      Wall.Graphula.PitchSpec
       Wall.Graphula.Support
       Paths_wall_graphula
   hs-source-dirs:
