@@ -5,7 +5,6 @@ module Wall.Graphula.Simple (
 
 import Data.Aeson (Value, object, toJSON, (.=))
 import Database.Persist.Sql (SqlBackend)
-import Wall (noDependencies)
 import Wall.Graphula.Entities
 import Wall.Graphula.Monad
 import Wall.Graphula.Options
@@ -13,12 +12,12 @@ import Wall.Graphula.Sqlite (selectRows)
 
 simpleGraph :: (Monad m) => GraphulaT m (Placed Enrollment)
 simpleGraph = do
-  school <- node buildSchool noDependencies (edit (\school -> school {schoolName = "The University"}))
-  teacher <- node buildTeacher (teacherDependencies (placedRef school)) mempty
-  course <- node buildCourse (courseDependencies (placedRef school) (placedRef teacher)) mempty
-  student <- node buildStudent (studentDependencies (placedRef school)) mempty
-  _ <- node buildStudent (studentDependencies (placedRef school)) mempty
-  node buildEnrollment (enrollmentDependencies (placedRef student) (placedRef course)) mempty
+  school <- node buildSchool () (edit (\school -> school {schoolName = "The University"}))
+  teacher <- node buildTeacher (placedReference school) mempty
+  course <- node buildCourse (placedReference school, placedReference teacher) mempty
+  student <- node buildStudent (placedReference school) mempty
+  _ <- node buildStudent (placedReference school) mempty
+  node buildEnrollment (placedReference student, placedReference course) mempty
 
 tableRows :: SqlBackend -> IO Value
 tableRows backend = do

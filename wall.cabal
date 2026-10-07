@@ -43,6 +43,7 @@ library
       ScopedTypeVariables
       TemplateHaskell
       TypeApplications
+      TypeFamilies
   build-depends:
       aeson
     , base >=4.7 && <5
@@ -77,6 +78,7 @@ executable wall
       ScopedTypeVariables
       TemplateHaskell
       TypeApplications
+      TypeFamilies
   build-depends:
       aeson
     , base >=4.7 && <5
@@ -121,6 +123,7 @@ test-suite wall-test
       ScopedTypeVariables
       TemplateHaskell
       TypeApplications
+      TypeFamilies
   build-depends:
       aeson
     , base >=4.7 && <5

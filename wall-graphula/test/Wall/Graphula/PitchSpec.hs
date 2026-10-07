@@ -12,7 +12,7 @@ roundtrip = eitherDecode . encode
 
 spec :: Spec
 spec = describe "the pitch" $ do
-  it "dumps fixtures.wall, lints it, and replays identical rows against a fresh database" $
+  it "dumps fixtures.wall.json, lints it, and replays identical rows against a fresh database" $
     runGenerated 7 simpleGraph $ \backend run -> do
       original <- tableRows backend
       case roundtrip (graphulaBlueprint run) of

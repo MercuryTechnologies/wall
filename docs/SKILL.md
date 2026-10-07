@@ -1,0 +1,164 @@
+# Composing blueprints with wall
+
+wall provides building blocks called bricks. Each brick creates one kind of
+thing from inputs and the outputs of other bricks. A blueprint is JSON describing
+which bricks to create, their inputs, and their dependencies.
+
+Your job is to turn the user's description into a composition of the available
+bricks. You can invent scenarios that are not represented in application code:
+choose how many things to create, how they relate, and realistic inputs that
+make the whole scenario coherent. The registered bricks define the available
+operations; you supply the composition and data.
+
+## Discover the caller's programs
+
+Work in the caller's repository. Do not assume an executable named `wall` or
+assume there is only one wall-based program.
+
+1. Start with any invocation supplied by the user and the repository's README
+   and agent instructions. Look for documented fixture, seed, or blueprint CLIs.
+2. If needed, inspect executable declarations in Cabal files or `package.yaml`,
+   Nix packages/apps in `flake.nix`, and their entry points for `wallMain` or
+   wrappers around it. Names alone do not establish that a program supports wall.
+3. Check candidate programs with their documented invocation and `--help`, then
+   fetch each relevant program's `catalog`. Preserve required configuration,
+   such as database paths or environment variables, as part of the invocation.
+4. Choose the program whose catalog and capabilities fit the requested task.
+   If the destination or choice remains ambiguous, ask the user. If no program
+   can be found, ask for its invocation rather than substituting wall's demo.
+
+A command prefix might be `cabal run seed-cli --`, `nix run .#fixtures --`, or
+an installed binary. Below, `CLI` means that complete invocation, not a literal
+command. Use the selected program and configuration consistently for catalog,
+lint, and run. Keep different programs' catalogs separate.
+
+For example, wall's own repository exposes both `wall` (an in-memory demo) and
+`wall-graphula` (SQLite-backed entity generation and replay). Other repositories
+will expose their own programs and capabilities.
+
+## Read the catalog
+
+Run `CLI catalog`. Each entry describes:
+
+| Field | Meaning |
+| --- | --- |
+| `brick` | The key to use in a blueprint. |
+| `description` | What the brick creates. |
+| `input` | Input fields with types and example values. |
+| `dependencies` | Slot names and required output types; `[T]` means a list of references producing `T`. |
+| `output` | The type this brick produces. |
+
+Use the catalog as the vocabulary for the requested scenario. Do not invent
+brick keys, input fields, or dependency slots. Input examples guide construction;
+they are not a complete schema of optional fields or domain constraints. Consult
+repository documentation or brick definitions when needed, and use linting to
+check decoding and wiring.
+
+If the available bricks cannot express part of the request, explain the missing
+operation rather than pretending that a new blueprint can add it.
+
+## Compose a scenario
+
+Translate the description into entities and relationships, then write a complete
+blueprint with concrete inputs. Existing blueprints can be useful examples, but
+you are not limited to their shapes or values.
+
+For example, a request for a small music magazine might call for an editor,
+several writers, teams connecting them, and posts with plausible titles and
+bodies. Derive those choices from the request and the selected catalog. Keep
+names, addresses, content, and relationships consistent across the scenario.
+
+This illustrates the JSON shape for a catalog containing `user` and `team` bricks
+with the fields and slots shown; adapt it to the actual catalog:
+
+```json
+{
+  "name": "music-magazine",
+  "laid": [
+    {
+      "id": "editor",
+      "brick": "user",
+      "inputs": { "fullName": "Maya Chen", "email": "maya@magazine.test" },
+      "dependencies": {}
+    },
+    {
+      "id": "writer",
+      "brick": "user",
+      "inputs": { "fullName": "Leo Brooks", "email": "leo@magazine.test" },
+      "dependencies": {}
+    },
+    {
+      "id": "jazz-desk",
+      "brick": "team",
+      "inputs": { "teamName": "Jazz Desk" },
+      "dependencies": { "admin": "editor", "member": "writer" }
+    }
+  ]
+}
+```
+
+- Choose unique, descriptive ids for entries.
+- Every dependency must refer to an earlier entry with the required output type.
+  Order the entries yourself; loading does not sort them.
+- A single-reference slot takes an id; a list slot takes an array of ids.
+- To share an entity, refer to the same id from multiple entries. Repeated
+  entries are separate creation attempts, even when their inputs match.
+- Generate realistic input values from the descriptions and the user's intent.
+  Catalog examples are starting points, not values that must be copied.
+
+Save the result as a `.wall.json` file. It is a reusable scenario that can be
+reviewed, edited, checked into version control, and replayed without adding
+Haskell code.
+
+## Validate and execute
+
+1. Run `CLI lint BLUEPRINT`. It prints `ok` on success or errors to stderr.
+   Fix unknown bricks, input decoding errors, dependency slots, types, arity,
+   and ordering until it passes. Lint does not execute the bricks or prove that
+   runtime domain validation will succeed.
+2. When execution is part of the user's request, run `CLI run BLUEPRINT`.
+   On success it prints `ok`. After an execution attempt that returns normally
+   through wall's runner, it writes `BLUEPRINT.runlog.json` with successful
+   entries' inputs and outputs and any reported failure. Load failures do not
+   produce a new run log.
+3. Report the selected program, blueprint path, and execution outcome. If the
+   user only asked to compose a blueprint, deliver the file and lint result.
+
+## Handle execution failures
+
+Runtime validation or a capability can reject a brick even after lint succeeds.
+The reported error identifies the failing entry. Execution stops, and the CLI
+also writes `BLUEPRINT.prefix.wall.json` containing the successful entries.
+
+Read the error and run log before deciding what to change. Earlier effects are
+not rolled back, and a failing capability may itself have performed effects.
+The prefix is a record of successful work, not a checkpoint that automatically
+skips those entries on replay.
+
+Do not blindly rerun a corrected blueprint against the same state. Establish
+whether the program uses fresh state for each invocation, whether its capabilities
+support reuse, or whether the caller needs to provide a fresh destination or
+reset the state. Ask when the recovery choice is unclear. Replaying executes
+the capabilities again.
+
+Exceptions thrown by capabilities propagate and may prevent a new log or prefix
+from being written. Do not treat an existing file from an earlier invocation as
+evidence that the latest attempt succeeded.
+
+## Optional tools
+
+| Command | Purpose |
+| --- | --- |
+| `CLI mermaid BLUEPRINT` | Print the dependency graph as a Mermaid flowchart. |
+| `CLI template BLUEPRINT` | Print input fields and current example values as a fill template. |
+| `CLI splice BLUEPRINT FILL` | Print a blueprint with supplied input fields replaced. |
+| `CLI graph BLUEPRINT` | Print the JSON in compact form. |
+
+A fill file has the shape `{ "ID": { "FIELD": "VALUE" } }`, with values of
+the appropriate JSON types. Fields omitted from the fill keep their existing
+values. `template` and `splice` are useful for revising inputs in an existing
+blueprint; you can also write or edit the complete JSON directly.
+
+`run` accepts `--log FILE` and `--prefix FILE` to override output paths. Programs
+may expose additional commands, such as generation or inspecting stored rows;
+use their own help and documentation to discover those.

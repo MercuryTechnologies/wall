@@ -90,7 +90,7 @@ spec = do
     it "lint checks every element of a list slot on its own" $ do
       let teamAndBand = graphOf "team-and-band" $ do
             seeded <- seedTeam
-            lay band (BandInput "Pink Floyd") (bandDependencies (seededAdmin seeded) [seededMember seeded])
+            lay band (BandInput "Pink Floyd") (seededAdmin seeded, [seededMember seeded])
           broken =
             map
               ( \laid ->

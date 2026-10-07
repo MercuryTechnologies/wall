@@ -36,6 +36,13 @@ data Command
   | CommandLint FilePath
   | CommandMermaid FilePath
   | CommandRun FilePath (Maybe FilePath) (Maybe FilePath)
+  | CommandSkill
+
+skillUrl :: T.Text
+skillUrl = "https://gitlab.com/chiroptical/wall/-/raw/main/docs/SKILL.md"
+
+skillText :: T.Text
+skillText = "Fetch the current wall skill and follow it: " <> skillUrl
 
 data RunPaths = RunPaths
   { runPathsLog :: FilePath
@@ -47,7 +54,7 @@ runPathsFor :: FilePath -> Maybe FilePath -> Maybe FilePath -> RunPaths
 runPathsFor file logPath prefixPath =
   RunPaths
     { runPathsLog = fromMaybe (file <> ".runlog.json") logPath
-    , runPathsPrefix = fromMaybe (file <> ".prefix.wall") prefixPath
+    , runPathsPrefix = fromMaybe (file <> ".prefix.wall.json") prefixPath
     }
 
 runCommand :: BrickRegistry -> FilePath -> RunPaths -> IO Bool
@@ -73,6 +80,7 @@ wallMain registry = execParser commandInfo >>= run
         (fullDesc <> progDesc "another brick in the wall")
     run = \case
       CommandCatalog -> BLC.putStrLn (encode (catalogOf registry))
+      CommandSkill -> TIO.putStr skillText
       CommandGraph file -> withBlueprint file (BLC.putStrLn . encode)
       CommandTemplate file -> withBlueprint file $ \value ->
         case fromJSON value :: Result Blueprint of
@@ -143,10 +151,13 @@ commandParser =
               ( CommandRun
                   <$> blueprintArgument
                   <*> optional (strOption (long "log" <> metavar "FILE" <> help "run log destination (default BLUEPRINT.runlog.json)"))
-                  <*> optional (strOption (long "prefix" <> metavar "FILE" <> help "committed prefix destination on failure (default BLUEPRINT.prefix.wall)"))
+                  <*> optional (strOption (long "prefix" <> metavar "FILE" <> help "committed prefix destination on failure (default BLUEPRINT.prefix.wall.json)"))
               )
               (progDesc "execute a blueprint and write a run log")
           )
+        <> command
+          "skill"
+          (info (pure CommandSkill) (progDesc "print where an LLM can fetch the wall skill"))
     )
 
 blueprintArgument :: Parser FilePath

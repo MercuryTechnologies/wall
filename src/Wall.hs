@@ -3,7 +3,7 @@ module Wall (
   module Wall.Brick,
   module Wall.Cli,
   BrickId (..),
-  BrickRef (..),
+  BrickReference (..),
   Mortar (..),
   Bond,
   bondTargets,
@@ -11,6 +11,8 @@ module Wall (
   SlotArity (..),
   Dependencies,
   mkDependenciesUnchecked,
+  bondMany,
+  bondOne,
   mortarOf,
   mortarTargets,
   someRep,
@@ -19,7 +21,6 @@ module Wall (
   DependencyError (..),
   fieldAt,
   fieldsAt,
-  noDependencies,
   Proxy (..),
   module Wall.Json,
   module Wall.Load,
@@ -54,8 +55,8 @@ import Wall.Template
 import Wall.Validation
 
 class (Monad m) => MonadWall m where
-  lay :: (ToJSON i) => Brick i d e c o -> i -> Dependencies d -> m (BrickRef o)
-  ensure :: (ToJSON i) => Brick i d e c o -> i -> Dependencies d -> m (BrickRef o)
+  lay :: (ToJSON i, HasDependencies d) => Brick i d e c o -> i -> PositionalReference d -> m (BrickReference o)
+  ensure :: (ToJSON i, HasDependencies d) => Brick i d e c o -> i -> PositionalReference d -> m (BrickReference o)
 
 newtype Wall a = Wall (forall m. (MonadWall m) => m a)
 
@@ -94,10 +95,10 @@ instance MonadWall GraphM where
             { laidId = brickIdText freshId
             , laidBrick = brickKey brick
             , laidInputs = toJSON input
-            , laidDependencies = mortarTargets dependencies
+            , laidDependencies = mortarTargets (dependenciesFor brick dependencies)
             }
     put state {graphNext = graphNext state + 1, graphLaid = laid : graphLaid state}
-    pure (BrickRef freshId)
+    pure (BrickReference freshId)
   ensure brick input dependencies = case brickUniqueBy brick input of
     Nothing -> lay brick input dependencies
     Just uniqueKey -> GraphM $ do
@@ -105,7 +106,7 @@ instance MonadWall GraphM where
       found <- gets (Map.lookup unique . graphUniques)
       case found of
         Just (existingId, storedInputs)
-          | storedInputs == toJSON input -> pure (BrickRef existingId)
+          | storedInputs == toJSON input -> pure (BrickReference existingId)
           | otherwise ->
               error
                 ( "brick \""
@@ -115,10 +116,13 @@ instance MonadWall GraphM where
                     <> "\" but different inputs"
                 )
         Nothing -> do
-          BrickRef freshId <- runGraphM (lay brick input dependencies)
+          BrickReference freshId <- runGraphM (lay brick input dependencies)
           modify' $ \state ->
             state {graphUniques = Map.insert unique (freshId, toJSON input) (graphUniques state)}
-          pure (BrickRef freshId)
+          pure (BrickReference freshId)
+
+dependenciesFor :: (HasDependencies d) => Brick i d e c o -> PositionalReference d -> Dependencies d
+dependenciesFor _ = positionalDependencies
 
 graphOf :: Text -> Wall a -> Blueprint
 graphOf name wall =
