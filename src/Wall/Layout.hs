@@ -1,5 +1,5 @@
-module Wall.Blueprint (
-  Blueprint (..),
+module Wall.Layout (
+  Layout (..),
   Laid (..),
 ) where
 
@@ -11,9 +11,9 @@ import Wall.Brick (BrickKey)
 import Wall.Dependencies (Bond)
 import Wall.Json (deriveJsonWith)
 
-data Blueprint = Blueprint
-  { blueprintName :: Text
-  , blueprintLaid :: [Laid]
+data Layout = Layout
+  { layoutName :: Text
+  , layoutLaid :: [Laid]
   }
   deriving stock (Show, Eq)
 
@@ -27,4 +27,4 @@ data Laid = Laid
 
 $(deriveJsonWith "laid" ''Laid)
 
-$(deriveJsonWith "blueprint" ''Blueprint)
+$(deriveJsonWith "layout" ''Layout)

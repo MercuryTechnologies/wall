@@ -42,12 +42,12 @@ spec = describe "renderMermaid" $ do
         , "  b4 -->|members#91;3#93;| b5"
         ]
 
-  it "renders an empty blueprint as a bare flowchart" $
-    renderMermaid (Blueprint "empty" []) `shouldBe` "flowchart LR\n"
+  it "renders an empty layout as a bare flowchart" $
+    renderMermaid (Layout "empty" []) `shouldBe` "flowchart LR\n"
 
   it "escapes quotes and pipes in labels" $
     renderMermaid
-      ( Blueprint
+      ( Layout
           "odd"
           [ Laid "b0" (BrickKey "say \"hi\"") Null Map.empty
           , Laid "b1" (BrickKey "other") Null (Map.fromList [("a|b", Single "b0")])

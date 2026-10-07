@@ -11,7 +11,7 @@ import Wall.Fixture
 
 spec :: Spec
 spec = do
-  let blueprint = graphOf "the-wall" seedPost
+  let layout = graphOf "the-wall" seedPost
   describe "template and splice" $ do
     it "splicing preserves the template shape" $ do
       let filled =
@@ -19,17 +19,17 @@ spec = do
               [ "b1" .= object ["fullName" .= ("David Jon Gilmour" :: Text)]
               , "b3" .= object ["title" .= ("Comfortably Numb" :: Text)]
               ]
-      case spliceFill blueprint filled of
+      case spliceFill layout filled of
         Left err -> fail (T.unpack err)
         Right spliced ->
           templateShape (templateOf spliced)
-            `shouldBe` templateShape (templateOf blueprint)
+            `shouldBe` templateShape (templateOf layout)
 
     it "is there anybody out there: rejects unknown brick ids in the fill" $
-      spliceFill blueprint (object ["b9" .= object []]) `shouldSatisfy` isLeft
+      spliceFill layout (object ["b9" .= object []]) `shouldSatisfy` isLeft
 
     it "rejects unknown fields in the fill" $
       spliceFill
-        blueprint
+        layout
         (object ["b0" .= object ["nickname" .= ("Pink" :: Text)]])
         `shouldSatisfy` isLeft

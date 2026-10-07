@@ -1,6 +1,6 @@
 module Wall.Load (
   Loaded (..),
-  loadBlueprint,
+  loadLayout,
 ) where
 
 import Data.Aeson (FromJSON (..), Result (..), ToJSON (..), Value, fromJSON)
@@ -14,9 +14,9 @@ import Data.Text qualified as T
 import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep)
 
-import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Brick (Brick, BrickKey (..))
 import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
+import Wall.Layout (Laid (..), Layout (..))
 import Wall.Registry (BrickRegistry (..), SomeBrick (..), brickDependencyFields, typeName)
 import Wall.Validation (Validation, failure, getValidation, valid, validates)
 
@@ -38,13 +38,13 @@ data Loaded
   , loadedCreateIO :: i -> d -> IO (Either e o)
   }
 
-loadBlueprint :: BrickRegistry -> Value -> Either (NonEmpty Text) [Loaded]
-loadBlueprint registry value = case fromJSON value of
-  Error err -> Left ("invalid blueprint: " <> T.pack err :| [])
-  Success blueprint -> getValidation (validateBlueprint registry blueprint)
+loadLayout :: BrickRegistry -> Value -> Either (NonEmpty Text) [Loaded]
+loadLayout registry value = case fromJSON value of
+  Error err -> Left ("invalid layout: " <> T.pack err :| [])
+  Success layout -> getValidation (validateLayout registry layout)
 
-validateBlueprint :: BrickRegistry -> Blueprint -> Validation (NonEmpty Text) [Loaded]
-validateBlueprint registry blueprint =
+validateLayout :: BrickRegistry -> Layout -> Validation (NonEmpty Text) [Loaded]
+validateLayout registry layout =
   (++)
     <$> traverse
       (\identifier -> failure ("laid " <> identifier <> ": duplicate brick id"))
@@ -53,7 +53,7 @@ validateBlueprint registry blueprint =
       (checkLaid registry outputReps positions)
       (zip [0 :: Int ..] laids)
   where
-    laids = blueprintLaid blueprint
+    laids = layoutLaid layout
     repeatedIds =
       map
         fst

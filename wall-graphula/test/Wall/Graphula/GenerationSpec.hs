@@ -37,7 +37,7 @@ courseInputs seed =
     laidInputs
     ( filter
         ((== BrickKey "course") . laidBrick)
-        (blueprintLaid (graphOf "seeded" (university seed)))
+        (layoutLaid (graphOf "seeded" (university seed)))
     )
 
 spec :: Spec

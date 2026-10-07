@@ -6,18 +6,18 @@
 
 wall is a Haskell library for describing how the things your system needs
 (users, teams, posts, ...) get created, and in what order. Use it to build
-fixtures in a test, seed an application, or expose your own blueprint-running CLI.
+fixtures in a test, seed an application, or expose your own layout-running CLI.
 
 - A **brick** describes how to create one kind of thing from inputs and the
   outputs of other bricks.
 - **Capabilities** supply the effects: database writes, API calls, or updates
   to an `IORef` in a test. You can use the same bricks with different capabilities.
-- A **blueprint** describes which bricks to create, their inputs, and their
+- A **layout** describes which bricks to create, their inputs, and their
   dependencies. Build one in Haskell or supply it as JSON.
 - A **registry** connects brick names to their definitions and concrete capabilities.
-  The runner uses it to load and execute a blueprint.
+  The runner uses it to load and execute a layout.
 
-Building a blueprint does not execute it. You choose when to run it and which
+Building a layout does not execute it. You choose when to run it and which
 capabilities to give it. `wallMain` optionally exposes a registry as a CLI.
 
 ## Using the library
@@ -85,7 +85,7 @@ data GreetingDependencies = GreetingDependencies
   }
 
 -- See the FAQ below if you don't want to use template haskell.
--- This enables us to write 'Blueprint's in regular `do` syntax.
+-- This enables us to write 'Layout's in regular `do` syntax.
 $(deriveDependencies ''GreetingDependencies)
 
 newtype GreetingCapabilities m = GreetingCapabilities
@@ -116,13 +116,13 @@ dependencies, in field order. It derives the slot name `user` from
 tuple, and a brick without dependencies uses `()` for both the dependencies and
 the reference. List-valued dependency fields take a list of references.
 
-### Compose a blueprint
+### Compose a layout
 
 Continue `app/Example.hs` with:
 
 ```haskell
-helloBlueprint :: Blueprint
-helloBlueprint = graphOf "hello" $ do
+helloLayout :: Layout
+helloLayout = graphOf "hello" $ do
   syd <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") () -- no dependencies
   lay greeting (GreetingInput "Hello") syd
 ```
@@ -157,7 +157,7 @@ runExample :: IO ()
 runExample = do
   users <- newIORef []
   greetings <- newIORef []
-  result <- runBlueprint (registryFor users greetings) (toJSON helloBlueprint)
+  result <- runLayout (registryFor users greetings) (toJSON helloLayout)
   case result of
     Left errors -> fail (show errors)
     Right report -> case runLogFailure (reportLog report) of
@@ -176,7 +176,7 @@ for its catalog entry. That example is documentation for callers, not a default
 input or an instruction to create anything. Brick keys must be unique in a registry.
 
 The `IORef`s belong to the caller, so a test can allocate fresh state, run a
-blueprint, and assert on the results. For a database-backed run, register
+layout, and assert on the results. For a database-backed run, register
 capabilities that use your database connection instead.
 
 ### Build the example
@@ -218,27 +218,27 @@ its checks with assertions from your test framework.
 
 ## Sharing bricks with `ensure`
 
-`lay` always adds a new blueprint entry. Use `ensure` when independently composed
+`lay` always adds a new layout entry. Use `ensure` when independently composed
 fixtures should share an entry, such as two teams needing the same user.
 
 `ensure` uses `brickUniqueBy` to look up an earlier **ensured** entry within the
 current `graphOf` call:
 
 - Matching brick key, unique key, and JSON inputs reuse the existing reference.
-- Matching keys with different inputs raise an error during blueprint construction.
+- Matching keys with different inputs raise an error during layout construction.
 - `Nothing` from `brickUniqueBy` makes `ensure` behave like `lay`.
 
 Keys are scoped to the brick, so a prefix such as `"email:"` is optional. The
 reuse check compares inputs, not dependencies; the first ensured entry keeps
 its dependencies. Entries added with `lay` do not populate this lookup.
 
-This is blueprint-building reuse. It does not look up existing database rows or
-deduplicate a JSON blueprint during execution. Your capabilities decide how to
+This is layout-building reuse. It does not look up existing database rows or
+deduplicate a JSON layout during execution. Your capabilities decide how to
 handle objects that already exist.
 
-## Blueprints as data
+## Layouts as data
 
-The `helloBlueprint` above encodes to this JSON. `graphOf` assigns ids in order:
+The `helloLayout` above encodes to this JSON. `graphOf` assigns ids in order:
 `b0`, `b1`, and so on.
 
 ```json
@@ -261,12 +261,12 @@ The `helloBlueprint` above encodes to this JSON. `graphOf` assigns ids in order:
 }
 ```
 
-Save it as `hello.wall.json` to use it with a CLI. Hand-written blueprints may
+Save it as `hello.wall.json` to use it with a CLI. Hand-written layouts may
 use descriptive ids such as `syd` and `hi`, provided references match. A single
 dependency is an id; a list-valued dependency is an array of ids.
 
 Entries must appear after their dependencies. Loading checks this order rather
-than sorting the blueprint for you.
+than sorting the layout for you.
 
 ### Loading, validation, and execution
 
@@ -274,12 +274,12 @@ The library exposes two execution paths:
 
 | API | Purpose |
 | --- | --- |
-| `loadBlueprint registry value` | Validate JSON against a registry without running capabilities; return load errors or `[Loaded]`. |
+| `loadLayout registry value` | Validate JSON against a registry without running capabilities; return load errors or `[Loaded]`. |
 | `runLoaded loaded` | Execute loaded entries; return a `RunOutcome` with successful records and an optional failure. |
-| `runBlueprint registry value` | Load and execute in one call; return load errors or a `RunReport`. |
+| `runLayout registry value` | Load and execute in one call; return load errors or a `RunReport`. |
 
-Both execution paths use the same runner. `runBlueprint` accepts an Aeson
-`Value`, so use `toJSON` for a Haskell blueprint or Aeson's `eitherDecode` for
+Both execution paths use the same runner. `runLayout` accepts an Aeson
+`Value`, so use `toJSON` for a Haskell layout or Aeson's `eitherDecode` for
 JSON read from a file.
 
 Loading checks brick names, input decoding, unique ids, dependency slots, target
@@ -292,7 +292,7 @@ checks that must execute in `brickValidation`, as the example does above.
 
 ### Results and failures
 
-`Left` from `runBlueprint` means loading failed and no bricks ran. `Right report`
+`Left` from `runLayout` means loading failed and no bricks ran. `Right report`
 means execution was attempted; inspect `runLogFailure (reportLog report)` to
 determine whether it succeeded.
 
@@ -300,14 +300,14 @@ determine whether it succeeded.
   optional failure.
 - Execution stops at the first reported failure. Earlier effects are not rolled
   back, and a failing capability may itself have performed effects.
-- On execution failure, `reportPrefix` contains a blueprint of the successful
+- On execution failure, `reportPrefix` contains a layout of the successful
   entries. It is not a checkpoint that skips work when replayed.
 - With `runLoaded`, inspect `runFailure` and `runRecords`; `runCommitted` provides
   successful outputs keyed by brick id.
 - Exceptions thrown by capabilities propagate rather than becoming recorded brick
   errors. Return `Left` from a capability to report a domain failure through wall.
 
-The library returns these values without writing files. Replaying a blueprint
+The library returns these values without writing files. Replaying a layout
 executes its capabilities again; use fresh state or implement appropriate reuse
 in those capabilities.
 
@@ -360,16 +360,16 @@ Pass these subcommands to your executable (`cabal run seed-cli --` above):
 | Command | What it does |
 | --- | --- |
 | `catalog` | Print the registered bricks, input examples, and dependency types as JSON. |
-| `lint BLUEPRINT` | Load and validate a blueprint against this registry. |
-| `run BLUEPRINT` | Execute it and write `BLUEPRINT.runlog.json`. |
-| `mermaid BLUEPRINT` | Print a dependency flowchart. |
-| `template BLUEPRINT` | Print an input template. |
-| `splice BLUEPRINT FILL` | Apply a fill file and print the resulting blueprint. |
-| `graph BLUEPRINT` | Print the JSON in compact form. |
+| `lint LAYOUT` | Load and validate a layout against this registry. |
+| `run LAYOUT` | Execute it and write `LAYOUT.runlog.json`. |
+| `mermaid LAYOUT` | Print a dependency flowchart. |
+| `template LAYOUT` | Print an input template. |
+| `splice LAYOUT FILL` | Apply a fill file and print the resulting layout. |
+| `graph LAYOUT` | Print the JSON in compact form. |
 | `skill` | Print where to fetch the LLM skill. |
 
 On a reported execution failure, `run` also writes
-`BLUEPRINT.prefix.wall.json` and exits unsuccessfully. Load failures produce
+`LAYOUT.prefix.wall.json` and exits unsuccessfully. Load failures produce
 neither a new log nor a prefix. Override destinations with `--log FILE` and
 `--prefix FILE` on `run`.
 
@@ -381,7 +381,7 @@ those programs; there is no single global wall catalog.
 
 Document each executable's purpose and invocation (`cabal run NAME --`,
 `nix run .#NAME --`, or an installed binary). Call its `catalog` command to
-discover the bricks it actually supports. A blueprint can be shared between
+discover the bricks it actually supports. A layout can be shared between
 programs only when their registered bricks have compatible keys, inputs, and
 dependency types; the effects depend on the selected capabilities.
 
@@ -392,7 +392,7 @@ This repository exposes two CLI programs:
 | Program | Purpose | Inspect its catalog |
 | --- | --- | --- |
 | `wall` | In-memory demo with `user`, `team`, `post`, and `band` bricks. | `nix run .#wall -- catalog` |
-| `wall-graphula` | Generate entity graphs and replay blueprints against SQLite. | `nix run .#wall-graphula -- catalog` |
+| `wall-graphula` | Generate entity graphs and replay layouts against SQLite. | `nix run .#wall-graphula -- catalog` |
 
 From a checkout, you can also use `cabal run wall --` or
 `cabal run wall-graphula --`. The default flake package is the in-memory demo:
@@ -415,7 +415,7 @@ generate inputs with `Arbitrary`, constrain or override them, insert entities,
 and connect their dependencies. Those choices belong to the layer above wall;
 the bricks and capabilities provide the underlying building blocks.
 
-The interesting addition is that a generated fixture becomes a blueprint. The
+The interesting addition is that a generated fixture becomes a layout. The
 successful creations are recorded as concrete inputs and dependencies, so you
 can inspect the result, check it into version control, edit it, or replay it
 against a fresh database without rerunning the random generator. A fixture
@@ -433,7 +433,7 @@ For library usage with larger fixtures, see
 You define the building blocks; an LLM can invent new ways to compose them.
 It is not limited to scenarios already written in Haskell. By reading
 the catalog's brick descriptions, input examples, and dependency types, it can
-construct a new blueprint and supply realistic inputs from a natural-language
+construct a new layout and supply realistic inputs from a natural-language
 description, without adding application code.
 
 For example, with the demo bricks you could ask:
@@ -445,19 +445,19 @@ For example, with the demo bricks you could ask:
 The catalog provides the vocabulary of users, teams, and posts. The LLM chooses
 how many to create, how to connect them, and what names, email addresses, titles,
 and bodies fit the scenario. That particular composition need not exist anywhere
-in your source code: the blueprint is the new scenario.
+in your source code: the layout is the new scenario.
 
 This lets you use the same bricks for hand-written tests, generated fixtures,
 and bespoke datasets described in conversation. The resulting JSON can be
 reviewed, adjusted, saved, and replayed through the same capabilities as any
-other blueprint. The bricks define the available operations and validation;
+other layout. The bricks define the available operations and validation;
 the LLM supplies the composition and inputs.
 
 Expose your bricks through a CLI built with `wallMain`, then give the LLM the
 program's invocation and purpose. If your repository exposes several programs,
 identify their catalogs separately so it can choose the appropriate one.
 
-The workflow is to inspect that program's `catalog`, compose a blueprint, lint
+The workflow is to inspect that program's `catalog`, compose a layout, lint
 it, and run it with the same program. Its `skill` command points to
 [`docs/SKILL.md`](docs/SKILL.md).
 
@@ -519,7 +519,7 @@ instance HasDependencies BandDependencies where
 
 The slot names, arities and types must agree across the three members, and
 the compiler does not check that. A mismatch shows up when you lint or run the
-blueprint. Deriving them avoids that, and it is the reason to prefer
+layout. Deriving them avoids that, and it is the reason to prefer
 `deriveDependencies` when you can. Writing the instance by hand also lets you
 use slot names that are not a prefix-stripped field name, or a dependency type
 that is not a record.

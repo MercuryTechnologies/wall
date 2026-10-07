@@ -7,7 +7,7 @@ module Wall.Runner (
   RunReport (..),
   runCommitted,
   runLoaded,
-  runBlueprint,
+  runLayout,
   describeRunError,
 ) where
 
@@ -23,10 +23,10 @@ import Data.Text (Text)
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
 
-import Wall.Blueprint (Blueprint (..), Laid (..))
 import Wall.Brick (Brick (..), BrickKey (..))
 import Wall.Dependencies (BrickId (..), DependencyError (..), HasDependencies (..), SlotArity (..))
-import Wall.Load (Loaded (..), loadBlueprint)
+import Wall.Layout (Laid (..), Layout (..))
+import Wall.Load (Loaded (..), loadLayout)
 import Wall.Registry (BrickRegistry)
 import Wall.Validation (getValidation)
 
@@ -121,46 +121,46 @@ runCommitted outcome =
   Map.fromList (map (\record -> (BrickId (recordId record), recordOutput record)) (runRecords outcome))
 
 data RunLog = RunLog
-  { runLogBlueprint :: Text
+  { runLogLayout :: Text
   , runLogRecords :: [RunRecord]
   , runLogFailure :: Maybe RunError
   }
   deriving stock (Show, Eq)
 
 instance ToJSON RunLog where
-  toJSON RunLog {runLogBlueprint, runLogRecords, runLogFailure} =
+  toJSON RunLog {runLogLayout, runLogRecords, runLogFailure} =
     object
-      [ "blueprint" .= runLogBlueprint
+      [ "layout" .= runLogLayout
       , "records" .= runLogRecords
       , "failure" .= runLogFailure
       ]
 
 data RunReport = RunReport
   { reportLog :: RunLog
-  , reportPrefix :: Maybe Blueprint
+  , reportPrefix :: Maybe Layout
   }
   deriving stock (Show, Eq)
 
-runBlueprint :: BrickRegistry -> Value -> IO (Either (NonEmpty Text) RunReport)
-runBlueprint registry value = case loadBlueprint registry value of
+runLayout :: BrickRegistry -> Value -> IO (Either (NonEmpty Text) RunReport)
+runLayout registry value = case loadLayout registry value of
   Left errors -> pure (Left errors)
   Right loaded -> do
     outcome <- runLoaded loaded
     pure (Right (RunReport (logOf outcome) (prefixOf outcome)))
   where
     name = case fromJSON value of
-      Success blueprint -> blueprintName blueprint
+      Success layout -> layoutName layout
       Error _ -> ""
     logOf outcome =
       RunLog
-        { runLogBlueprint = name
+        { runLogLayout = name
         , runLogRecords = runRecords outcome
         , runLogFailure = runFailure outcome
         }
     prefixOf outcome = case (runFailure outcome, fromJSON value) of
-      (Just _, Success blueprint) ->
+      (Just _, Success layout) ->
         let committed = Set.fromList (map recordId (runRecords outcome))
-         in Just blueprint {blueprintLaid = filter (\laid -> Set.member (laidId laid) committed) (blueprintLaid blueprint)}
+         in Just layout {layoutLaid = filter (\laid -> Set.member (laidId laid) committed) (layoutLaid layout)}
       _ -> Nothing
 
 data RunnerOutput = RunnerOutput

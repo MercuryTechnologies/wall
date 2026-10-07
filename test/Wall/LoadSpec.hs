@@ -13,15 +13,15 @@ import Wall.Fixture
 spec :: Spec
 spec = do
   registry <- runIO (exampleBricks <$> newIORef emptyWorld)
-  let blueprint = graphOf "the-wall" seedPost
+  let layout = graphOf "the-wall" seedPost
       hasError needle = any (T.isInfixOf needle)
       rebondLaid identifier update =
         map
           (\laid -> if laidId laid == identifier then update laid else laid)
-          (blueprintLaid blueprint)
-  describe "loadBlueprint" $ do
+          (layoutLaid layout)
+  describe "loadLayout" $ do
     it "round-trips graphOf output through the registry" $ do
-      case loadBlueprint registry (toJSON blueprint) of
+      case loadLayout registry (toJSON layout) of
         Left errors -> fail (show errors)
         Right loaded -> length loaded `shouldBe` 4
 
@@ -29,7 +29,7 @@ spec = do
       let rebonded =
             rebondLaid "b3" $ \laid ->
               laid {laidDependencies = Map.insert "author" (Single "b2") (laidDependencies laid)}
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rebonded}) of
+      case loadLayout registry (toJSON layout {layoutLaid = rebonded}) of
         Left errors -> errors `shouldSatisfy` hasError "expected UserOutput"
         Right _ -> fail "expected a lint failure"
 
@@ -37,14 +37,14 @@ spec = do
       let rebonded =
             rebondLaid "b2" $ \laid ->
               laid {laidDependencies = Map.insert "admin" (Single "b3") (laidDependencies laid)}
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rebonded}) of
+      case loadLayout registry (toJSON layout {layoutLaid = rebonded}) of
         Left errors -> errors `shouldSatisfy` hasError "earlier"
         Right _ -> fail "expected a lint failure"
 
     it "we don't need no education: flags unknown bricks" $ do
       let rewritten =
             rebondLaid "b0" $ \laid -> laid {laidBrick = BrickKey "deadbeef:bogus"}
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rewritten}) of
+      case loadLayout registry (toJSON layout {layoutLaid = rewritten}) of
         Left _ -> pure () :: IO ()
         Right _ -> fail "expected a lint failure"
 
@@ -52,13 +52,13 @@ spec = do
       let rebonded =
             rebondLaid "b2" $ \laid ->
               laid {laidDependencies = Map.delete "member" (laidDependencies laid)}
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = rebonded}) of
+      case loadLayout registry (toJSON layout {layoutLaid = rebonded}) of
         Left errors -> errors `shouldSatisfy` hasError "missing"
         Right _ -> fail "expected a lint failure"
 
     it "flags duplicate laid ids" $ do
-      let doubled = blueprintLaid blueprint ++ take 1 (blueprintLaid blueprint)
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = doubled}) of
+      let doubled = layoutLaid layout ++ take 1 (layoutLaid layout)
+      case loadLayout registry (toJSON layout {layoutLaid = doubled}) of
         Left errors -> errors `shouldSatisfy` hasError "laid b0: duplicate brick id"
         Right _ -> fail "expected a lint failure"
 
@@ -71,8 +71,8 @@ spec = do
                   "b3" -> laid {laidDependencies = Map.insert "author" (Single "b2") (laidDependencies laid)}
                   _ -> laid
               )
-              (blueprintLaid blueprint)
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = broken}) of
+              (layoutLaid layout)
+      case loadLayout registry (toJSON layout {layoutLaid = broken}) of
         Left errors -> do
           errors `shouldSatisfy` hasError "unknown brick"
           errors `shouldSatisfy` hasError "dependencies.member: missing"
@@ -80,10 +80,10 @@ spec = do
           length errors `shouldBe` 3
         Right _ -> fail "expected a lint failure"
 
-    it "wish you were here: a JSON-authored fan-in blueprint loads" $ do
+    it "wish you were here: a JSON-authored fan-in layout loads" $ do
       case eitherDecode seedBandJson of
         Left err -> fail err
-        Right value -> case loadBlueprint registry value of
+        Right value -> case loadLayout registry value of
           Left errors -> fail (show errors)
           Right loaded -> length loaded `shouldBe` 6
 
@@ -98,8 +98,8 @@ spec = do
                     then laid {laidDependencies = Map.insert "members" (Course ["b1", "b2", "b3", "b9"]) (laidDependencies laid)}
                     else laid
               )
-              (blueprintLaid teamAndBand)
-      case loadBlueprint registry (toJSON teamAndBand {blueprintLaid = broken}) of
+              (layoutLaid teamAndBand)
+      case loadLayout registry (toJSON teamAndBand {layoutLaid = broken}) of
         Left errors -> do
           errors `shouldSatisfy` hasError "b3 dependencies.members[1]: expected UserOutput, brick b2 produces TeamOutput"
           errors `shouldSatisfy` hasError "b3 dependencies.members[2]: must reference an earlier brick, b3 comes later"
@@ -108,7 +108,7 @@ spec = do
         Right _ -> fail "expected a lint failure"
 
     it "lint rejects a list where one brick is expected, and one brick where a list is expected" $ do
-      let bandBlueprint = graphOf "band" seedBand
+      let bandLayout = graphOf "band" seedBand
           broken =
             map
               ( \laid ->
@@ -116,8 +116,8 @@ spec = do
                     then laid {laidDependencies = Map.fromList [("manager", Course ["b0"]), ("members", Single "b1")]}
                     else laid
               )
-              (blueprintLaid bandBlueprint)
-      case loadBlueprint registry (toJSON bandBlueprint {blueprintLaid = broken}) of
+              (layoutLaid bandLayout)
+      case loadLayout registry (toJSON bandLayout {layoutLaid = broken}) of
         Left errors -> do
           errors `shouldSatisfy` hasError "b5 dependencies.manager: expected one brick id, got a list"
           errors `shouldSatisfy` hasError "b5 dependencies.members: expected a list of brick ids"
@@ -132,8 +132,8 @@ spec = do
                   "b2" -> laid {laidDependencies = Map.insert "admin" (Single "b3") (laidDependencies laid)}
                   _ -> laid
               )
-              (blueprintLaid blueprint)
-      case loadBlueprint registry (toJSON blueprint {blueprintLaid = broken}) of
+              (layoutLaid layout)
+      case loadLayout registry (toJSON layout {layoutLaid = broken}) of
         Left errors -> do
           errors `shouldSatisfy` hasError "unknown brick"
           errors `shouldSatisfy` hasError "must reference an earlier brick"

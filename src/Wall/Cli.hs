@@ -21,11 +21,11 @@ import Options.Applicative hiding (Failure, Success, value)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
 
-import Wall.Blueprint (Blueprint)
-import Wall.Load (loadBlueprint)
+import Wall.Layout (Layout)
+import Wall.Load (loadLayout)
 import Wall.Mermaid (renderMermaid)
 import Wall.Registry (BrickRegistry, catalogOf)
-import Wall.Runner (RunLog (..), RunReport (..), describeRunError, runBlueprint)
+import Wall.Runner (RunLog (..), RunReport (..), describeRunError, runLayout)
 import Wall.Template (spliceFill, templateOf)
 
 data Command
@@ -61,8 +61,8 @@ runCommand :: BrickRegistry -> FilePath -> RunPaths -> IO Bool
 runCommand registry file RunPaths {runPathsLog, runPathsPrefix} = do
   outcome <- runExceptT $ do
     raw <- liftIO (BL.readFile file)
-    value <- except (first (\err -> T.pack ("invalid blueprint: " ++ err) :| []) (eitherDecode raw))
-    RunReport {reportLog, reportPrefix} <- ExceptT (runBlueprint registry value)
+    value <- except (first (\err -> T.pack ("invalid layout: " ++ err) :| []) (eitherDecode raw))
+    RunReport {reportLog, reportPrefix} <- ExceptT (runLayout registry value)
     liftIO (BL.writeFile runPathsLog (encode reportLog))
     for_ (runLogFailure reportLog) $ \failure -> do
       liftIO (for_ reportPrefix (BL.writeFile runPathsPrefix . encode))
@@ -81,44 +81,44 @@ wallMain registry = execParser commandInfo >>= run
     run = \case
       CommandCatalog -> BLC.putStrLn (encode (catalogOf registry))
       CommandSkill -> TIO.putStr skillText
-      CommandGraph file -> withBlueprint file (BLC.putStrLn . encode)
-      CommandTemplate file -> withBlueprint file $ \value ->
-        case fromJSON value :: Result Blueprint of
-          Error err -> printError ("invalid blueprint: " ++ err)
-          Success blueprint -> BLC.putStrLn (encode (templateOf blueprint))
-      CommandSplice file filledFile -> withBlueprint file $ \value ->
-        case fromJSON value :: Result Blueprint of
-          Error err -> printError ("invalid blueprint: " ++ err)
-          Success blueprint -> do
+      CommandGraph file -> withLayout file (BLC.putStrLn . encode)
+      CommandTemplate file -> withLayout file $ \value ->
+        case fromJSON value :: Result Layout of
+          Error err -> printError ("invalid layout: " ++ err)
+          Success layout -> BLC.putStrLn (encode (templateOf layout))
+      CommandSplice file filledFile -> withLayout file $ \value ->
+        case fromJSON value :: Result Layout of
+          Error err -> printError ("invalid layout: " ++ err)
+          Success layout -> do
             filledRaw <- BL.readFile filledFile
             case eitherDecode filledRaw :: Either String Value of
               Left err -> printError ("invalid fill file: " ++ err)
-              Right filled -> case spliceFill blueprint filled of
+              Right filled -> case spliceFill layout filled of
                 Left err -> do
                   TIO.hPutStrLn stderr err
                   exitFailure
                 Right spliced -> BLC.putStrLn (encode spliced)
-      CommandLint file -> withBlueprint file $ \value ->
-        case loadBlueprint registry value of
+      CommandLint file -> withLayout file $ \value ->
+        case loadLayout registry value of
           Left errors -> do
             for_ errors (TIO.hPutStrLn stderr)
             exitFailure
           Right _loaded -> putStrLn "ok"
-      CommandMermaid file -> withBlueprint file $ \value ->
-        case fromJSON value :: Result Blueprint of
-          Error err -> printError ("invalid blueprint: " ++ err)
-          Success blueprint -> TIO.putStr (renderMermaid blueprint)
+      CommandMermaid file -> withLayout file $ \value ->
+        case fromJSON value :: Result Layout of
+          Error err -> printError ("invalid layout: " ++ err)
+          Success layout -> TIO.putStr (renderMermaid layout)
       CommandRun file logPath prefixPath -> do
         succeeded <- runCommand registry file (runPathsFor file logPath prefixPath)
         unless succeeded exitFailure
     printError message = do
       hPutStrLn stderr message
       exitFailure
-    withBlueprint :: FilePath -> (Value -> IO ()) -> IO ()
-    withBlueprint file continue = do
+    withLayout :: FilePath -> (Value -> IO ()) -> IO ()
+    withLayout file continue = do
       raw <- BL.readFile file
       case eitherDecode raw of
-        Left err -> printError ("invalid blueprint: " ++ err)
+        Left err -> printError ("invalid layout: " ++ err)
         Right value -> continue value
 
 commandParser :: Parser Command
@@ -129,40 +129,40 @@ commandParser =
         (info (pure CommandCatalog) (progDesc "print the brick catalog as JSON"))
         <> command
           "graph"
-          (info (CommandGraph <$> blueprintArgument) (progDesc "print a blueprint as normalized JSON"))
+          (info (CommandGraph <$> layoutArgument) (progDesc "print a layout as normalized JSON"))
         <> command
           "template"
-          (info (CommandTemplate <$> blueprintArgument) (progDesc "print an input template for a blueprint"))
+          (info (CommandTemplate <$> layoutArgument) (progDesc "print an input template for a layout"))
         <> command
           "splice"
           ( info
-              (CommandSplice <$> blueprintArgument <*> fillArgument)
-              (progDesc "apply a fill file to a blueprint")
+              (CommandSplice <$> layoutArgument <*> fillArgument)
+              (progDesc "apply a fill file to a layout")
           )
         <> command
           "lint"
-          (info (CommandLint <$> blueprintArgument) (progDesc "validate a blueprint against the brick catalog"))
+          (info (CommandLint <$> layoutArgument) (progDesc "validate a layout against the brick catalog"))
         <> command
           "mermaid"
-          (info (CommandMermaid <$> blueprintArgument) (progDesc "print a blueprint as a mermaid flowchart"))
+          (info (CommandMermaid <$> layoutArgument) (progDesc "print a layout as a mermaid flowchart"))
         <> command
           "run"
           ( info
               ( CommandRun
-                  <$> blueprintArgument
-                  <*> optional (strOption (long "log" <> metavar "FILE" <> help "run log destination (default BLUEPRINT.runlog.json)"))
-                  <*> optional (strOption (long "prefix" <> metavar "FILE" <> help "committed prefix destination on failure (default BLUEPRINT.prefix.wall.json)"))
+                  <$> layoutArgument
+                  <*> optional (strOption (long "log" <> metavar "FILE" <> help "run log destination (default LAYOUT.runlog.json)"))
+                  <*> optional (strOption (long "prefix" <> metavar "FILE" <> help "committed prefix destination on failure (default LAYOUT.prefix.wall.json)"))
               )
-              (progDesc "execute a blueprint and write a run log")
+              (progDesc "execute a layout and write a run log")
           )
         <> command
           "skill"
           (info (pure CommandSkill) (progDesc "print where an LLM can fetch the wall skill"))
     )
 
-blueprintArgument :: Parser FilePath
-blueprintArgument =
-  strArgument (metavar "BLUEPRINT" <> help "blueprint file (JSON)")
+layoutArgument :: Parser FilePath
+layoutArgument =
+  strArgument (metavar "LAYOUT" <> help "layout file (JSON)")
 
 fillArgument :: Parser FilePath
 fillArgument =

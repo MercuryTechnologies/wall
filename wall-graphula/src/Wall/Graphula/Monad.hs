@@ -54,7 +54,7 @@ graphulaConfig name seed =
 
 data GraphulaRun a = GraphulaRun
   { graphulaOutcome :: Either GenerationFailure a
-  , graphulaBlueprint :: Blueprint
+  , graphulaLayout :: Layout
   , graphulaLog :: RunLog
   }
   deriving stock (Show, Eq)
@@ -106,14 +106,14 @@ runGraphulaT config capabilities (GraphulaT action) = do
   pure
     GraphulaRun
       { graphulaOutcome = outcome
-      , graphulaBlueprint =
-          Blueprint
-            { blueprintName = graphulaName config
-            , blueprintLaid = reverse (stateLaid final)
+      , graphulaLayout =
+          Layout
+            { layoutName = graphulaName config
+            , layoutLaid = reverse (stateLaid final)
             }
       , graphulaLog =
           RunLog
-            { runLogBlueprint = graphulaName config
+            { runLogLayout = graphulaName config
             , runLogRecords = reverse (stateRecords final)
             , runLogFailure = Nothing
             }

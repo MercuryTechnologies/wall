@@ -54,7 +54,7 @@ spec = do
           `shouldBe` Just "Key Teacher"
 
     it "keeps foreign keys out of a brick's inputs" $ do
-      let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (blueprintLaid (graphOf "test" university))
+      let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (layoutLaid (graphOf "test" university))
       fmap laidInputs laidTeacher `shouldBe` Just (object ["name" .= ("Kilvin" :: Text)])
       fmap (Map.keys . laidDependencies) laidTeacher `shouldBe` Just ["school"]
 

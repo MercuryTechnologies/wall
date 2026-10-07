@@ -16,7 +16,7 @@ import Wall.Graphula
 runWall :: Wall a -> (SqlBackend -> RunReport -> IO b) -> IO b
 runWall wall continue =
   withSqliteCapabilities migrateAll $ \backend capabilities -> do
-    result <- runBlueprint (entityBricks capabilities) (toJSON (graphOf "test" wall))
+    result <- runLayout (entityBricks capabilities) (toJSON (graphOf "test" wall))
     case result of
       Left errors -> fail (show errors)
       Right report -> continue backend report
@@ -35,10 +35,10 @@ runGeneratedWith configure seed program continue =
 runGenerated :: Int -> GraphulaT IO a -> (SqlBackend -> GraphulaRun a -> IO b) -> IO b
 runGenerated = runGeneratedWith id
 
-replay :: Blueprint -> (SqlBackend -> RunReport -> IO b) -> IO b
-replay blueprint continue =
+replay :: Layout -> (SqlBackend -> RunReport -> IO b) -> IO b
+replay layout continue =
   withSqliteCapabilities migrateAll $ \backend capabilities -> do
-    result <- runBlueprint (entityBricks capabilities) (toJSON blueprint)
+    result <- runLayout (entityBricks capabilities) (toJSON layout)
     case result of
       Left errors -> fail (show errors)
       Right report -> continue backend report
