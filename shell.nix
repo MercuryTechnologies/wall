@@ -1,9 +1,13 @@
 { pkgs, ... }:
-pkgs.mkShell {
-  inputsFrom = [
-    (import ./wall.nix pkgs).env
+let
+  haskell = pkgs.callPackage ./haskell.nix { };
+in
+haskell.shellFor {
+  packages = p: [
+    p.wall
+    p.wall-graphula
   ];
-  buildInputs = with pkgs; [
+  nativeBuildInputs = with pkgs; [
     haskellPackages.cabal-install
     haskellPackages.ghcid
     haskellPackages.hlint
@@ -13,5 +17,4 @@ pkgs.mkShell {
     nixfmt
   ];
   withHoogle = true;
-  LANG = "en_US.utf8";
 }

@@ -1,0 +1,52 @@
+name:    wall-graphula
+version: "0.0.1"
+
+dependencies:
+- base >= 4.7 && < 5
+- wall
+- aeson
+- containers
+- monad-logger
+- persistent
+- persistent-sqlite
+- QuickCheck
+- template-haskell
+- text
+- transformers
+- unliftio
+
+default-extensions:
+- AllowAmbiguousTypes
+- ConstraintKinds
+- DeriveFunctor
+- DeriveGeneric
+- DeriveTraversable
+- DerivingStrategies
+- ExistentialQuantification
+- FlexibleContexts
+- FlexibleInstances
+- GeneralizedNewtypeDeriving
+- ImportQualifiedPost
+- LambdaCase
+- NamedFieldPuns
+- OverloadedStrings
+- RankNTypes
+- ScopedTypeVariables
+- StandaloneDeriving
+- TemplateHaskell
+- TypeApplications
+- TypeFamilies
+- TypeOperators
+- UndecidableInstances
+
+library:
+  source-dirs: src
+
+tests:
+  wall-graphula-test:
+    main: Spec.hs
+    source-dirs: test
+    dependencies:
+    - wall-graphula
+    - hspec
+    - hspec-discover
