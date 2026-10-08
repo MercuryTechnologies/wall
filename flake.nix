@@ -82,6 +82,17 @@
               '';
           test = pkgs.haskell.lib.doCheck wall;
           test-wall-graphula = pkgs.haskell.lib.doCheck wall-graphula;
+          lint-no-db =
+            pkgs.runCommand "lint-no-db"
+              {
+                nativeBuildInputs = [ wall-graphula ];
+              }
+              ''
+                printf '{"name":"empty","laid":[]}' > empty.wall.json
+                WALL_DB=./should-not-exist.db wall-graphula lint empty.wall.json
+                test ! -e should-not-exist.db
+                touch $out
+              '';
         }
       );
     };

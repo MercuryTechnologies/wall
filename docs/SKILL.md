@@ -113,9 +113,10 @@ Haskell code.
 ## Validate and execute
 
 1. Run `CLI lint LAYOUT`. It prints `ok` on success or errors to stderr.
-   Fix unknown bricks, input decoding errors, dependency slots, types, arity,
-   and ordering until it passes. Lint does not execute the bricks or prove that
-   runtime domain validation will succeed.
+   Fix unknown bricks, input decoding errors, input validation rejections,
+   duplicate unique keys, dependency slots, types, arity, and ordering until it
+   passes. Lint does not execute the bricks or prove that dependency validation
+   or capabilities will succeed at run time.
 2. When execution is part of the user's request, run `CLI run LAYOUT`.
    On success it prints `ok`. After an execution attempt that returns normally
    through wall's runner, it writes `LAYOUT.runlog.json` with successful

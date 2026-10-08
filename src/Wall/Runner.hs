@@ -190,6 +190,9 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
     dependencies <- orFail RunCauseDependency (buildDependencies dynamics)
     orFail
       (RunCauseValidation . fmap toJSON)
+      (getValidation (brickInputValidation loadedBrick loadedInput))
+    orFail
+      (RunCauseValidation . fmap toJSON)
       (getValidation (brickValidation loadedBrick loadedInput dependencies))
     built <- liftIO (loadedCreateIO loadedInput dependencies)
     output <- orFail (RunCauseBrick . toJSON) built

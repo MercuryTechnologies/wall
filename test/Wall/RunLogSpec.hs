@@ -17,21 +17,13 @@ import Wall.Fixture
 spec :: Spec
 spec = do
   let layout = graphOf "the-wall" seedPost
-      faulty =
-        layout
-          { layoutLaid =
-              map
-                ( \laid ->
-                    if laidId laid == "b3"
-                      then
-                        laid
-                          { laidInputs =
-                              object ["title" .= ("" :: Text), "body" .= ("Teacher, leave them kids alone" :: Text)]
-                          }
-                      else laid
-                )
-                (layoutLaid layout)
-          }
+      echoed = graphOf "the-wall" $ do
+        seeded <- seedTeam
+        _ <- welcome seeded
+        lay
+          post
+          (PostInput "Another Brick in the Wall, Part II" "Teacher, leave them kids alone")
+          (seededAdmin seeded, seededTeam seeded)
       execute candidate = do
         world <- newIORef emptyWorld
         report <- runLayout (exampleBricks world) (toJSON candidate)
@@ -58,17 +50,22 @@ spec = do
             `shouldBe` object ["title" .= ("Another Brick in the Wall, Part II" :: Text), "body" .= ("We don't need no education" :: Text)]
 
     it "stop: a failure logs the error and dumps only the committed prefix" $ do
-      (world, report) <- execute faulty
+      (world, report) <- execute echoed
       case report of
         Left errors -> expectationFailure (show errors)
         Right RunReport {reportLog, reportPrefix} -> do
           runLogFailure reportLog
-            `shouldBe` Just (RunError "b3" (BrickKey "post") (RunCauseBrick (toJSON TitleEmpty)))
-          map recordId (runLogRecords reportLog) `shouldBe` ["b0", "b1", "b2"]
-          fmap (map laidId . layoutLaid) reportPrefix `shouldBe` Just ["b0", "b1", "b2"]
+            `shouldBe` Just
+              ( RunError
+                  "b4"
+                  (BrickKey "post")
+                  (RunCauseBrick (toJSON DuplicatePost))
+              )
+          map recordId (runLogRecords reportLog) `shouldBe` ["b0", "b1", "b2", "b3"]
+          fmap (map laidId . layoutLaid) reportPrefix `shouldBe` Just ["b0", "b1", "b2", "b3"]
           fmap layoutName reportPrefix `shouldBe` Just "the-wall"
       finalWorld <- readIORef world
-      worldPosts finalWorld `shouldBe` []
+      length (worldPosts finalWorld) `shouldBe` 1
 
     it "the wall: a layout that fails to load reports lint errors and runs nothing" $ do
       let unknown = layout {layoutLaid = map (\laid -> laid {laidBrick = BrickKey "nobody"}) (layoutLaid layout)}
@@ -104,14 +101,14 @@ spec = do
 
     it "wall run: failure writes the run log and a prefix with only earlier bricks" $
       withFiles $ \layoutFile paths -> do
-        BL.writeFile layoutFile (encode faulty)
+        BL.writeFile layoutFile (encode echoed)
         world <- newIORef emptyWorld
         succeeded <- runCommand (exampleBricks world) layoutFile paths
         succeeded `shouldBe` False
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
-        fmap (length . recordsOf) logged `shouldBe` Just 3
+        fmap (length . recordsOf) logged `shouldBe` Just 4
         prefix <- decode <$> BL.readFile (runPathsPrefix paths) :: IO (Maybe Layout)
-        fmap (map laidId . layoutLaid) prefix `shouldBe` Just ["b0", "b1", "b2"]
+        fmap (map laidId . layoutLaid) prefix `shouldBe` Just ["b0", "b1", "b2", "b3"]
   where
     recordsOf = \case
       Object fields | Just (Array records) <- KeyMap.lookup "records" fields -> toList records

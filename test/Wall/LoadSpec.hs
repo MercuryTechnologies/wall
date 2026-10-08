@@ -1,8 +1,9 @@
 module Wall.LoadSpec (spec) where
 
-import Data.Aeson (eitherDecode, toJSON)
+import Data.Aeson (eitherDecode, object, toJSON, (.=))
 import Data.IORef (newIORef)
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as T
 import Test.Hspec
 
@@ -60,6 +61,34 @@ spec = do
       let doubled = layoutLaid layout ++ take 1 (layoutLaid layout)
       case loadLayout registry (toJSON layout {layoutLaid = doubled}) of
         Left errors -> errors `shouldSatisfy` hasError "laid b0: duplicate brick id"
+        Right _ -> fail "expected a lint failure"
+
+    it "flags inputs rejected by brick input validation" $ do
+      let badEmail = graphOf "bad-email" $ do
+            _ <- lay user (UserInput "Nick Mason" "not-an-email") ()
+            pure ()
+      case loadLayout registry (toJSON badEmail) of
+        Left errors -> errors `shouldSatisfy` hasError "InvalidEmail"
+        Right _ -> fail "expected a lint failure"
+
+    it "stop: input validation rejects an empty title before anything runs" $ do
+      let faulty =
+            rebondLaid "b3" $ \laid ->
+              laid
+                { laidInputs =
+                    object ["title" .= ("" :: Text), "body" .= ("We don't need no education" :: Text)]
+                }
+      case loadLayout registry (toJSON layout {layoutLaid = faulty}) of
+        Left errors -> errors `shouldSatisfy` hasError "TitleEmpty"
+        Right _ -> fail "expected a lint failure"
+
+    it "flags duplicate unique keys within a layout" $ do
+      let doubled = graphOf "doubled" $ do
+            _ <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            _ <- lay user (UserInput "Roger Waters Jr." "roger@pinkfloyd.test") ()
+            pure ()
+      case loadLayout registry (toJSON doubled) of
+        Left errors -> errors `shouldSatisfy` hasError "duplicate unique key"
         Right _ -> fail "expected a lint failure"
 
     it "the trial: accumulates independent faults in one pass" $ do

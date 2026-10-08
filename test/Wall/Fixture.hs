@@ -43,7 +43,7 @@ module Wall.Fixture (
 
 import Control.Monad (forM)
 import Data.Aeson (ToJSON)
-import Data.Aeson.TH (defaultOptions, deriveJSON)
+import Data.Aeson.TH (Options (..), defaultOptions, deriveJSON)
 import Data.ByteString.Lazy (ByteString)
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.IORef (IORef, atomicModifyIORef')
@@ -163,10 +163,10 @@ newtype PostOutput = PostOutput {postId :: PostId}
   deriving stock (Show, Eq)
   deriving newtype (ToJSON)
 
-data PostError = TitleEmpty
-  deriving stock (Show, Eq)
+data PostError = TitleEmpty | DuplicatePost
+  deriving stock (Show, Eq, Bounded, Enum)
 
-$(deriveJSON defaultOptions ''PostError)
+$(deriveJSON defaultOptions {tagSingleConstructors = True} ''PostError)
 
 newtype PostCapabilities m = PostCapabilities
   { createPost :: PostInput -> UserId -> TeamId -> m (Either PostError PostOutput)
@@ -281,9 +281,12 @@ postCapabilities world =
         if title input == ""
           then pure (Left TitleEmpty)
           else atomicModifyIORef' world $ \current ->
-            ( current {worldPosts = worldPosts current ++ [input]}
-            , Right (PostOutput (PostId (identifier 'p' (worldPosts current))))
-            )
+            if title input `elem` map title (worldPosts current)
+              then (current, Left DuplicatePost)
+              else
+                ( current {worldPosts = worldPosts current ++ [input]}
+                , Right (PostOutput (PostId (identifier 'p' (worldPosts current))))
+                )
     }
 
 bandCapabilities :: IORef World -> BandCapabilities IO
