@@ -67,9 +67,9 @@ user :: Brick UserInput () Text UserCapabilities UserOutput
 user = Brick
   { brickKey = BrickKey "user"
   , brickDescription = "Create a user"
-  , brickInputValidation = const valid
-  , brickValidation = \input () ->
+  , brickInputValidation = \input ->
       check (T.isInfixOf "@" (email input)) "Invalid email"
+  , brickValidation = \_ () -> valid
   , brickUniqueBy = \input -> Just (UniqueKey (email input))
   , brickBuild = \capabilities input () -> createUser capabilities input
   }
@@ -282,13 +282,13 @@ Both execution paths use the same runner. `runLayout` accepts an Aeson
 `Value`, so use `toJSON` for a Haskell layout or Aeson's `eitherDecode` for
 JSON read from a file.
 
-Loading checks brick names, input decoding, unique ids, dependency slots, target
-types, arity, and ordering. It does not invoke capabilities. At execution time,
-`brickValidation` checks the input together with actual dependency outputs before
-`brickBuild` runs.
-
-Currently, `brickInputValidation` is not invoked by the loader or runner. Put
-checks that must execute in `brickValidation`, as the example does above.
+Loading checks brick names, input decoding, unique ids, duplicate unique keys,
+dependency slots, target types, arity, and ordering, and runs each brick's
+`brickInputValidation` on its decoded inputs. It does not invoke capabilities.
+At execution time, `brickInputValidation` runs again, then `brickValidation`
+checks the input together with actual dependency outputs before `brickBuild`
+runs. Put checks that depend only on the input in `brickInputValidation`, as
+the example above does.
 
 ### Results and failures
 
@@ -297,7 +297,10 @@ means execution was attempted; inspect `runLogFailure (reportLog report)` to
 determine whether it succeeded.
 
 - A run log records each successful brick's id, key, input, and output, plus an
-  optional failure.
+  optional failure. Wall relays a brick error's `ToJSON` encoding verbatim, so
+  error types need a self-describing encoding: with `deriveJSON`, set
+  `tagSingleConstructors = True`, or a single-constructor error serializes as
+  `[]` and identifies nothing.
 - Execution stops at the first reported failure. Earlier effects are not rolled
   back, and a failing capability may itself have performed effects.
 - On execution failure, `reportPrefix` contains a layout of the successful

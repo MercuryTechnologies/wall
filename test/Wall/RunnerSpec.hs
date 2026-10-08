@@ -1,11 +1,14 @@
 module Wall.RunnerSpec (spec) where
 
-import Control.Monad (replicateM_)
-import Data.Aeson (eitherDecode, object, toJSON, (.=))
+import Control.Monad (forM_, replicateM_)
+import Data.Aeson (Value (Array), eitherDecode, encode, toJSON)
 import Data.IORef (newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Lazy qualified as TL
+import Data.Text.Lazy.Encoding qualified as TLE
 import Test.Hspec
 
 import Wall
@@ -21,10 +24,6 @@ spec = do
           Right loaded -> do
             outcome <- runLoaded loaded
             pure (world, outcome)
-      rebond identifier update =
-        map
-          (\laid -> if laidId laid == identifier then update laid else laid)
-          (layoutLaid (graphOf "the-wall" seedPost))
   describe "runLoaded" $ do
     it "outside the wall: runs the seed-post graph end to end" $ do
       (world, outcome) <- runWall (layoutLaid (graphOf "the-wall" seedPost))
@@ -41,35 +40,53 @@ spec = do
       length (worldTeams finalWorld) `shouldBe` 1
       length (worldPosts finalWorld) `shouldBe` 1
 
-    it "stop: a fault injected via capabilities fails exactly at that brick" $ do
-      let faulty =
-            rebond "b3" $ \laid ->
-              laid
-                { laidInputs =
-                    object ["title" .= ("" :: Text), "body" .= ("We don't need no education" :: Text)]
-                }
-      (world, outcome) <- runWall faulty
-      runFailure outcome
-        `shouldBe` Just (RunError "b3" (BrickKey "post") (RunCauseBrick (toJSON TitleEmpty)))
-      Map.lookup (BrickId "b2") (runCommitted outcome)
-        `shouldBe` Just (toJSON (TeamOutput (TeamId "t0")))
-      Map.lookup (BrickId "b3") (runCommitted outcome) `shouldBe` Nothing
-      finalWorld <- readIORef world
-      length (worldUsers finalWorld) `shouldBe` 2
-      length (worldTeams finalWorld) `shouldBe` 1
-      worldPosts finalWorld `shouldBe` []
+    it "encodes no error constructor as an empty array" $
+      forM_ [minBound .. maxBound :: PostError] $ \e ->
+        toJSON e `shouldNotBe` Array mempty
 
     it "echoes: every laid brick reaches its capabilities, so a repeated lay hits the duplicate check" $ do
       let repeated = graphOf "repeated" $ do
-            replicateM_ 3 (lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ())
-      length (layoutLaid repeated) `shouldBe` 3
+            seeded <- seedTeam
+            _ <- welcome seeded
+            lay
+              post
+              (PostInput "Another Brick in the Wall, Part II" "We don't need no education")
+              (seededAdmin seeded, seededTeam seeded)
+      length (layoutLaid repeated) `shouldBe` 5
       (world, outcome) <- runWall (layoutLaid repeated)
+      failure <-
+        case runFailure outcome of
+          Just found -> pure found
+          Nothing -> fail "expected a failure"
+      failure
+        `shouldBe` RunError
+          "b4"
+          (BrickKey "post")
+          (RunCauseBrick (toJSON DuplicatePost))
+      Map.keys (runCommitted outcome) `shouldBe` map BrickId ["b0", "b1", "b2", "b3"]
+      encode failure `shouldSatisfy` \bytes ->
+        T.isInfixOf "DuplicatePost" (TL.toStrict (TLE.decodeUtf8 bytes))
+      finalWorld <- readIORef world
+      length (worldUsers finalWorld) `shouldBe` 2
+      length (worldPosts finalWorld) `shouldBe` 1
+
+    it "the wall: the runner rejects an invalid input handed to it directly" $ do
+      let loaded =
+            Loaded
+              { loadedId = "solo"
+              , loadedBrick = user
+              , loadedInput = UserInput "Nick Mason" "not-an-email"
+              , loadedDependencies = Map.empty :: Map.Map Text (Bond BrickId)
+              , loadedCreateIO = \_ _ -> pure (Right (UserOutput (UserId "u0")))
+              }
+      outcome <- runLoaded [loaded]
       runFailure outcome
         `shouldBe` Just
-          (RunError "b1" (BrickKey "user") (RunCauseBrick (toJSON (DuplicateEmail "roger@pinkfloyd.test"))))
-      Map.keys (runCommitted outcome) `shouldBe` [BrickId "b0"]
-      finalWorld <- readIORef world
-      length (worldUsers finalWorld) `shouldBe` 1
+          ( RunError
+              "solo"
+              (BrickKey "user")
+              (RunCauseValidation (toJSON (InvalidEmail "not-an-email") :| []))
+          )
 
     it "don't leave me now: ensure reuses by brick id, so one laid brick creates one user" $ do
       let ensured = graphOf "ensured" $ do

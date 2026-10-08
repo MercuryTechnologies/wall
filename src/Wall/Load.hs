@@ -3,7 +3,7 @@ module Wall.Load (
   loadLayout,
 ) where
 
-import Data.Aeson (FromJSON (..), Result (..), ToJSON (..), Value, fromJSON)
+import Data.Aeson (FromJSON (..), Result (..), ToJSON, Value, encode, fromJSON)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -11,14 +11,16 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Lazy qualified as TL
+import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep)
 
-import Wall.Brick (Brick, BrickKey (..))
+import Wall.Brick (Brick (..), BrickKey (..), UniqueKey (..))
 import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
 import Wall.Layout (Laid (..), Layout (..))
 import Wall.Registry (BrickRegistry (..), SomeBrick (..), brickDependencyFields, typeName)
-import Wall.Validation (Validation, failure, getValidation, valid, validates)
+import Wall.Validation (Validation (..), failure, getValidation, valid, validates)
 
 data Loaded
   = forall i d e c o.
@@ -44,15 +46,18 @@ loadLayout registry value = case fromJSON value of
   Success layout -> getValidation (validateLayout registry layout)
 
 validateLayout :: BrickRegistry -> Layout -> Validation (NonEmpty Text) [Loaded]
-validateLayout registry layout =
-  (++)
-    <$> traverse
-      (\identifier -> failure ("laid " <> identifier <> ": duplicate brick id"))
-      repeatedIds
-    <*> traverse
-      (checkLaid registry outputReps positions)
-      (zip [0 :: Int ..] laids)
+validateLayout registry layout = case getValidation entries of
+  Left errors -> Validation (Left errors)
+  Right loadeds -> loadeds <$ for_ (duplicateUniqueKeys loadeds) failure
   where
+    entries =
+      (++)
+        <$> traverse
+          (\identifier -> failure ("laid " <> identifier <> ": duplicate brick id"))
+          repeatedIds
+        <*> traverse
+          (checkLaid registry outputReps positions)
+          (zip [0 :: Int ..] laids)
     laids = layoutLaid layout
     repeatedIds =
       map
@@ -73,6 +78,25 @@ validateLayout registry layout =
     positions =
       Map.fromList (zip (map laidId laids) [0 :: Int ..])
 
+duplicateUniqueKeys :: [Loaded] -> [Text]
+duplicateUniqueKeys =
+  concatMap (\((_, uniqueKey), first :| rest) -> map (\identifier -> problem identifier uniqueKey first) rest)
+    . Map.toList
+    . Map.fromListWith (flip (<>))
+    . mapMaybe uniqueOwner
+  where
+    uniqueOwner Loaded {loadedId, loadedBrick, loadedInput} = do
+      uniqueKey <- brickUniqueBy loadedBrick loadedInput
+      pure ((brickKey loadedBrick, uniqueKey), loadedId :| [])
+    problem identifier uniqueKey firstOwner =
+      "laid "
+        <> identifier
+        <> ": duplicate unique key \""
+        <> uniqueKeyText uniqueKey
+        <> "\" (already laid "
+        <> firstOwner
+        <> ")"
+
 checkLaid ::
   BrickRegistry ->
   Map Text SomeTypeRep ->
@@ -89,6 +113,12 @@ checkLaid registry outputReps positions (index, laid) =
             Error err ->
               Left ("laid " <> laidId laid <> ": invalid inputs: " <> T.pack err)
             Success parsedInput -> Right parsedInput
+          checkedInput = case getValidation input of
+            Left _ -> input
+            Right parsedInput -> case getValidation (brickInputValidation brick parsedInput) of
+              Left errs ->
+                failure (laidId laid <> ": invalid input: " <> compactInputErrors errs)
+              Right () -> input
           expected = Map.fromList (brickDependencyFields brick)
           provided = laidDependencies laid
           missing =
@@ -109,7 +139,7 @@ checkLaid registry outputReps positions (index, laid) =
                 , loadedCreateIO = create
                 }
           )
-            <$> input
+            <$> checkedInput
             <*> missingErrs
             <*> bonds
   where
@@ -167,3 +197,6 @@ checkLaid registry outputReps positions (index, laid) =
                             )
                     _ -> valid
               | otherwise = valid
+
+compactInputErrors :: (ToJSON e) => NonEmpty e -> Text
+compactInputErrors = TL.toStrict . TLE.decodeUtf8 . encode
