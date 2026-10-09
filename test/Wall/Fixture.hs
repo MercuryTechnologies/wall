@@ -85,7 +85,7 @@ user =
     , brickDescription = "Create a user"
     , brickInputValidation = \input ->
         check (T.isInfixOf "@" (email input)) (InvalidEmail (email input))
-    , brickValidation = \_ _ -> valid
+    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \input -> Just (UniqueKey ("email:" <> email input))
     , brickBuild = \capabilities input () -> createUser capabilities input
     }
@@ -126,7 +126,7 @@ team =
     , brickDescription = "Create a team with an admin and a member"
     , brickInputValidation = \input ->
         check (teamName input /= "") TeamNameEmpty
-    , brickValidation = \_ dependencies ->
+    , brickRuntimeValidation = \_ dependencies ->
         check
           (userId (teamDependenciesAdmin dependencies) /= userId (teamDependenciesMember dependencies))
           TeamNeedsTwoPeople
@@ -179,7 +179,7 @@ post =
     , brickDescription = "Create a post by an author in a team"
     , brickInputValidation = \(PostInput postTitle _) ->
         check (postTitle /= "") TitleEmpty
-    , brickValidation = \_ _ -> valid
+    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = const Nothing
     , brickBuild = \capabilities input dependencies ->
         createPost
@@ -225,7 +225,7 @@ band =
     , brickDescription = "Create a band with a manager and its members"
     , brickInputValidation = \input ->
         check (bandName input /= "") BandNameEmpty
-    , brickValidation = \_ dependencies ->
+    , brickRuntimeValidation = \_ dependencies ->
         check (not (null (bandDependenciesMembers dependencies))) BandHasNoMembers
     , brickUniqueBy = const Nothing
     , brickBuild = \capabilities input dependencies ->

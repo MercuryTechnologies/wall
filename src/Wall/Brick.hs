@@ -21,7 +21,7 @@ data Brick i d e c o = Brick
   { brickKey :: BrickKey
   , brickDescription :: Text
   , brickInputValidation :: i -> Validation (NonEmpty e) ()
-  , brickValidation :: i -> d -> Validation (NonEmpty e) ()
+  , brickRuntimeValidation :: i -> d -> Validation (NonEmpty e) ()
   , brickUniqueBy :: i -> Maybe UniqueKey
   , brickBuild :: forall m. (Monad m) => c m -> i -> d -> m (Either e o)
   }
