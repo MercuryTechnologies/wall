@@ -193,7 +193,7 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
       (getValidation (brickInputValidation loadedBrick loadedInput))
     orFail
       (RunCauseValidation . fmap toJSON)
-      (getValidation (brickValidation loadedBrick loadedInput dependencies))
+      (getValidation (brickRuntimeValidation loadedBrick loadedInput dependencies))
     built <- liftIO (loadedCreateIO loadedInput dependencies)
     output <- orFail (RunCauseBrick . toJSON) built
     pure (record (RunnerOutput (toJSON output) (toDyn output)))

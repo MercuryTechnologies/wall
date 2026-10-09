@@ -32,7 +32,7 @@ billingUser =
     { brickKey = BrickKey "billing-user"
     , brickDescription = "Create a billing user"
     , brickInputValidation = const valid
-    , brickValidation = \_ _ -> valid
+    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = const Nothing
     , brickBuild = \_ (BillingUserInput billingPlan) () -> pure (Right (UserOutput billingPlan))
     }
@@ -58,7 +58,7 @@ invoice =
     { brickKey = BrickKey "invoice"
     , brickDescription = "Create an invoice for a billing user"
     , brickInputValidation = const valid
-    , brickValidation = \_ _ -> valid
+    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = const Nothing
     , brickBuild = \_ _ dependencies ->
         pure (Right (InvoiceOutput (billingUserId (invoiceDependenciesCustomer dependencies))))

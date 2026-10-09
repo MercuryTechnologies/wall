@@ -69,7 +69,7 @@ user = Brick
   , brickDescription = "Create a user"
   , brickInputValidation = \input ->
       check (T.isInfixOf "@" (email input)) "Invalid email"
-  , brickValidation = \_ () -> valid
+  , brickRuntimeValidation = \_ () -> valid
   , brickUniqueBy = \input -> Just (UniqueKey (email input))
   , brickBuild = \capabilities input () -> createUser capabilities input
   }
@@ -97,7 +97,7 @@ greeting = Brick
   { brickKey = BrickKey "greeting"
   , brickDescription = "Greet a user"
   , brickInputValidation = const valid
-  , brickValidation = \input _ -> check (text input /= "") "Empty greeting"
+  , brickRuntimeValidation = \input _ -> check (text input /= "") "Empty greeting"
   , brickUniqueBy = const Nothing
   , brickBuild = \capabilities input dependencies ->
       createGreeting capabilities input (greetingDependenciesUser dependencies)
@@ -285,7 +285,7 @@ JSON read from a file.
 Loading checks brick names, input decoding, unique ids, duplicate unique keys,
 dependency slots, target types, arity, and ordering, and runs each brick's
 `brickInputValidation` on its decoded inputs. It does not invoke capabilities.
-At execution time, `brickInputValidation` runs again, then `brickValidation`
+At execution time, `brickInputValidation` runs again, then `brickRuntimeValidation`
 checks the input together with actual dependency outputs before `brickBuild`
 runs. Put checks that depend only on the input in `brickInputValidation`, as
 the example above does.
