@@ -49,9 +49,9 @@ spec = do
         let entries = catalogBricks (catalogOf (entityBricks capabilities))
             entry brick = find ((== brick) . catalogEntryBrick) entries
         fmap (Map.lookup "school" . catalogEntryDependencies) (entry (BrickKey "teacher"))
-          `shouldBe` Just (Just "Key School")
+          `shouldBe` Just (Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.School")
         fmap catalogEntryOutput (entry (BrickKey "teacher"))
-          `shouldBe` Just "Key Teacher"
+          `shouldBe` Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.Teacher"
 
     it "keeps foreign keys out of a brick's inputs" $ do
       let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (layoutLaid (graphOf "test" university))

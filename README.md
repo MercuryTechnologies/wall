@@ -362,7 +362,7 @@ Pass these subcommands to your executable (`cabal run seed-cli --` above):
 
 | Command | What it does |
 | --- | --- |
-| `catalog` | Print the registered bricks, input examples, and dependency types as JSON. |
+| `catalog` | Print the registered bricks, input examples, and module-qualified dependency and output types as JSON. |
 | `lint LAYOUT` | Load and validate a layout against this registry. |
 | `run LAYOUT` | Execute it and write `LAYOUT.runlog.json`. |
 | `mermaid LAYOUT` | Print a dependency flowchart. |
