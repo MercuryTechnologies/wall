@@ -33,7 +33,7 @@ spec = do
       map
         (typeName . slotRep . snd)
         (dependencyFields (Proxy @TeamDependencies))
-        `shouldBe` ["UserOutput", "UserOutput"]
+        `shouldBe` ["Wall.Fixture.UserOutput", "Wall.Fixture.UserOutput"]
 
     it "brain damage: a list field derives a many slot over its element type" $
       dependencyFields (Proxy @BandDependencies)

@@ -97,6 +97,7 @@ test-suite wall-test
   other-modules:
       Wall.DependenciesSpec
       Wall.Fixture
+      Wall.Fixture.Billing
       Wall.LayoutSpec
       Wall.LoadSpec
       Wall.MermaidSpec

@@ -2,11 +2,13 @@ module Wall.RegistrySpec (spec) where
 
 import Control.Exception (evaluate)
 import Data.IORef (newIORef)
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Test.Hspec
 
 import Wall
 import Wall.Fixture
+import Wall.Fixture.Billing (collidingBricks)
 
 spec :: Spec
 spec = do
@@ -22,7 +24,15 @@ spec = do
         )
         `shouldThrow` anyErrorCall
 
-  describe "catalogOf" $
+  describe "catalogOf" $ do
     it "shows a list slot as a bracketed element type" $
       map catalogEntryDependencies (filter ((== BrickKey "band") . catalogEntryBrick) (catalogBricks (catalogOf (exampleBricks world))))
-        `shouldBe` [Map.fromList [("manager", "UserOutput"), ("members", "[UserOutput]")]]
+        `shouldBe` [Map.fromList [("manager", "Wall.Fixture.UserOutput"), ("members", "[Wall.Fixture.UserOutput]")]]
+
+    it "disambiguates same-named types from different modules" $ do
+      let entries = catalogBricks (catalogOf collidingBricks)
+          entry brick = find ((== BrickKey brick) . catalogEntryBrick) entries
+      fmap catalogEntryOutput (entry "user") `shouldBe` Just "Wall.Fixture.UserOutput"
+      fmap catalogEntryOutput (entry "billing-user") `shouldBe` Just "Wall.Fixture.Billing.UserOutput"
+      fmap (Map.lookup "customer" . catalogEntryDependencies) (entry "invoice")
+        `shouldBe` Just (Just "Wall.Fixture.Billing.UserOutput")

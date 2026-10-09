@@ -27,7 +27,7 @@ import Wall.Brick (Brick (..), BrickKey (..))
 import Wall.Dependencies (BrickId (..), DependencyError (..), HasDependencies (..), SlotArity (..))
 import Wall.Layout (Laid (..), Layout (..))
 import Wall.Load (Loaded (..), loadLayout)
-import Wall.Registry (BrickRegistry)
+import Wall.Registry (BrickRegistry, typeName)
 import Wall.Validation (getValidation)
 
 data RunError = RunError
@@ -60,8 +60,8 @@ instance ToJSON RunCause where
         [ "kind" .= ("dependency" :: Text)
         , "problem" .= ("slot type mismatch" :: Text)
         , "slot" .= slot
-        , "expected" .= show expected
-        , "actual" .= show actual
+        , "expected" .= typeName expected
+        , "actual" .= typeName actual
         ]
     RunCauseDependency (SlotArityMismatch slot expected) ->
       object

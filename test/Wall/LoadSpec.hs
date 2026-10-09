@@ -10,6 +10,7 @@ import Test.Hspec
 import Wall
 import Wall.Dependencies (Bond (..))
 import Wall.Fixture
+import Wall.Fixture.Billing (collidingBricks)
 
 spec :: Spec
 spec = do
@@ -31,7 +32,7 @@ spec = do
             rebondLaid "b3" $ \laid ->
               laid {laidDependencies = Map.insert "author" (Single "b2") (laidDependencies laid)}
       case loadLayout registry (toJSON layout {layoutLaid = rebonded}) of
-        Left errors -> errors `shouldSatisfy` hasError "expected UserOutput"
+        Left errors -> errors `shouldSatisfy` hasError "expected Wall.Fixture.UserOutput"
         Right _ -> fail "expected a lint failure"
 
     it "flags dependencies that point at later bricks" $ do
@@ -105,8 +106,34 @@ spec = do
         Left errors -> do
           errors `shouldSatisfy` hasError "unknown brick"
           errors `shouldSatisfy` hasError "dependencies.member: missing"
-          errors `shouldSatisfy` hasError "expected UserOutput"
+          errors `shouldSatisfy` hasError "expected Wall.Fixture.UserOutput"
           length errors `shouldBe` 3
+        Right _ -> fail "expected a lint failure"
+
+    it "names both sides of a mismatch between same-named types in different modules" $ do
+      let clashing =
+            object
+              [ "name" .= ("clash" :: Text)
+              , "laid"
+                  .= [ object
+                         [ "id" .= ("b0" :: Text)
+                         , "brick" .= ("user" :: Text)
+                         , "inputs" .= object ["fullName" .= ("Syd Barrett" :: Text), "email" .= ("syd@pinkfloyd.test" :: Text)]
+                         , "dependencies" .= object []
+                         ]
+                     , object
+                         [ "id" .= ("b1" :: Text)
+                         , "brick" .= ("invoice" :: Text)
+                         , "inputs" .= object ["amount" .= (10 :: Int)]
+                         , "dependencies" .= object ["customer" .= ("b0" :: Text)]
+                         ]
+                     ]
+              ]
+      case loadLayout collidingBricks clashing of
+        Left errors ->
+          errors
+            `shouldSatisfy` hasError
+              "b1 dependencies.customer: expected Wall.Fixture.Billing.UserOutput, brick b0 produces Wall.Fixture.UserOutput"
         Right _ -> fail "expected a lint failure"
 
     it "wish you were here: a JSON-authored fan-in layout loads" $ do
@@ -130,7 +157,7 @@ spec = do
               (layoutLaid teamAndBand)
       case loadLayout registry (toJSON teamAndBand {layoutLaid = broken}) of
         Left errors -> do
-          errors `shouldSatisfy` hasError "b3 dependencies.members[1]: expected UserOutput, brick b2 produces TeamOutput"
+          errors `shouldSatisfy` hasError "b3 dependencies.members[1]: expected Wall.Fixture.UserOutput, brick b2 produces Wall.Fixture.TeamOutput"
           errors `shouldSatisfy` hasError "b3 dependencies.members[2]: must reference an earlier brick, b3 comes later"
           errors `shouldSatisfy` hasError "b3 dependencies.members[3]: unknown brick b9"
           length errors `shouldBe` 3

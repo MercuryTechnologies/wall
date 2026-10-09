@@ -14,12 +14,13 @@ module Wall.Registry (
 
 import Data.Aeson (FromJSON (..), ToJSON (..), Value, object, (.=))
 import Data.Bifunctor (second)
+import Data.List (intercalate)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Typeable (Typeable)
+import Data.Typeable (TyCon, Typeable, splitTyConApp, tyConModule, tyConName)
 import Type.Reflection (SomeTypeRep (..), TypeRep, typeRep)
 
 import Wall.Brick (Brick (..), BrickKey (..))
@@ -80,7 +81,32 @@ brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c 
 brickDependencyFields _ = dependencyFields (Proxy @d)
 
 typeName :: SomeTypeRep -> Text
-typeName = T.pack . show
+typeName = T.pack . renderType False
+
+renderType :: Bool -> SomeTypeRep -> String
+renderType nested rep = case splitTyConApp rep of
+  (constructor, []) -> qualifiedName constructor
+  (constructor, [element])
+    | isListConstructor constructor -> "[" <> renderType False element <> "]"
+  (constructor, arguments)
+    | isTupleConstructor constructor (length arguments) ->
+        "(" <> intercalate ", " (map (renderType False) arguments) <> ")"
+    | otherwise ->
+        parenthesize nested (unwords (qualifiedName constructor : map (renderType True) arguments))
+  where
+    parenthesize True text = "(" <> text <> ")"
+    parenthesize False text = text
+
+qualifiedName :: TyCon -> String
+qualifiedName constructor = tyConModule constructor <> "." <> tyConName constructor
+
+isListConstructor :: TyCon -> Bool
+isListConstructor constructor = tyConName constructor `elem` ["List", "[]"]
+
+isTupleConstructor :: TyCon -> Int -> Bool
+isTupleConstructor constructor arity =
+  tyConName constructor == "Tuple" <> show arity
+    || tyConName constructor == "(" <> replicate (arity - 1) ',' <> ")"
 
 slotTypeName :: Slot -> Text
 slotTypeName Slot {slotArity, slotRep} = case slotArity of

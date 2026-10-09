@@ -48,6 +48,10 @@ Run `CLI catalog`. Each entry describes:
 | `dependencies` | Slot names and required output types; `[T]` means a list of references producing `T`. |
 | `output` | The type this brick produces. |
 
+Types are fully module-qualified (for example `Accounts.Bricks.UserOutput`), so
+two types with the same short name stay distinct. A slot accepts only bricks
+whose `output` is exactly the slot's type string.
+
 Use the catalog as the vocabulary for the requested scenario. Do not invent
 brick keys, input fields, or dependency slots. Input examples guide construction;
 they are not a complete schema of optional fields or domain constraints. Consult
