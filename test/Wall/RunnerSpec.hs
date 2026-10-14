@@ -13,6 +13,7 @@ import Test.Hspec
 
 import Wall
 import Wall.Fixture
+import Wall.Fixture.Billing qualified as Billing
 
 spec :: Spec
 spec = do
@@ -133,6 +134,33 @@ spec = do
           (RunError "b1" (BrickKey "band") (RunCauseValidation (toJSON BandHasNoMembers :| [])))
       finalWorld <- readIORef world
       worldBands finalWorld `shouldBe` []
+
+    it "the runner flags distinct ids whose dependency outputs are identical as a duplicate unique key" $ do
+      let aliased = graphOf "aliased" $ do
+            first <- lay Billing.billingUser (Billing.BillingUserInput "pro") ()
+            second <- lay Billing.billingUser (Billing.BillingUserInput "pro") ()
+            _ <- lay Billing.invoice (Billing.InvoiceInput 10) first
+            _ <- lay Billing.invoice (Billing.InvoiceInput 10) second
+            pure ()
+      report <- runLayout Billing.collidingBricks (toJSON aliased)
+      case report of
+        Left errors -> expectationFailure (show errors)
+        Right RunReport {reportLog} -> do
+          runLogFailure reportLog
+            `shouldBe` Just (RunError "b3" (BrickKey "invoice") (RunCauseDuplicateUnique "b2"))
+          map recordId (runLogRecords reportLog) `shouldBe` ["b0", "b1", "b2"]
+
+    it "the runner allows identical inputs when the dependency outputs differ" $ do
+      let distinct = graphOf "distinct" $ do
+            first <- lay Billing.billingUser (Billing.BillingUserInput "pro") ()
+            second <- lay Billing.billingUser (Billing.BillingUserInput "free") ()
+            _ <- lay Billing.invoice (Billing.InvoiceInput 10) first
+            _ <- lay Billing.invoice (Billing.InvoiceInput 10) second
+            pure ()
+      report <- runLayout Billing.collidingBricks (toJSON distinct)
+      case report of
+        Left errors -> expectationFailure (show errors)
+        Right RunReport {reportLog} -> runLogFailure reportLog `shouldBe` Nothing
 
     it "the thin ice: brick validation fails before any capabilities mutation" $ do
       let solo = graphOf "solo" $ do

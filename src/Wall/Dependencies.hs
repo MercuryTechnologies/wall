@@ -18,6 +18,8 @@ module Wall.Dependencies (
   DependencyError (..),
   fieldAt,
   fieldsAt,
+  referenceAt,
+  referencesAt,
   Proxy (..),
 ) where
 
@@ -91,6 +93,7 @@ mkText = T.pack
 class HasDependencies d where
   type PositionalReference d
   positionalDependencies :: PositionalReference d -> Dependencies d
+  dependencyReferences :: Proxy d -> Map Text (Bond BrickId) -> Either DependencyError (PositionalReference d)
   dependencyFields :: Proxy d -> [(Text, Slot)]
   buildDependencies :: Map Text (Bond Dynamic) -> Either DependencyError d
 
@@ -115,6 +118,18 @@ fieldsAt slot dependenciesMap = case Map.lookup slot dependenciesMap of
       (\(index, dynamicValue) -> fromDynamicAt (slot <> "[" <> T.pack (show index) <> "]") dynamicValue)
       (zip [0 :: Int ..] dynamicValues)
 
+referenceAt :: Text -> Map Text (Bond BrickId) -> Either DependencyError (BrickReference a)
+referenceAt slot references = case Map.lookup slot references of
+  Nothing -> Left (MissingSlot slot)
+  Just (Single brickId) -> Right (BrickReference brickId)
+  Just (Course _) -> Left (SlotArityMismatch slot SlotOne)
+
+referencesAt :: Text -> Map Text (Bond BrickId) -> Either DependencyError [BrickReference a]
+referencesAt slot references = case Map.lookup slot references of
+  Nothing -> Left (MissingSlot slot)
+  Just (Single _) -> Left (SlotArityMismatch slot SlotMany)
+  Just (Course brickIds) -> Right (map BrickReference brickIds)
+
 fromDynamicAt :: forall a. (Typeable a) => Text -> Dynamic -> Either DependencyError a
 fromDynamicAt label dynamicValue = case fromDynamic dynamicValue of
   Just value -> Right value
@@ -129,5 +144,6 @@ fromDynamicAt label dynamicValue = case fromDynamic dynamicValue of
 instance HasDependencies () where
   type PositionalReference () = ()
   positionalDependencies () = Dependencies Map.empty
+  dependencyReferences _ _ = Right ()
   dependencyFields _ = []
   buildDependencies _ = Right ()

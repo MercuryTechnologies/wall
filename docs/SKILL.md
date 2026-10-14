@@ -46,6 +46,7 @@ Run `CLI catalog`. Each entry describes:
 | `description` | What the brick creates. |
 | `input` | Input fields with types and example values. |
 | `dependencies` | Slot names and required output types; `[T]` means a list of references producing `T`. |
+| `uniques` | Uniqueness constraints. Each lists the dependency slots and example input values that make an entry unique; two entries of this brick may not share all of them. |
 | `output` | The type this brick produces. |
 
 Types are fully module-qualified (for example `Accounts.Bricks.UserOutput`), so
@@ -132,6 +133,9 @@ Haskell code.
 ## Handle execution failures
 
 Runtime validation or a capability can reject a brick even after lint succeeds.
+Two entries that point at different ids can still resolve to the same dependency
+output, which breaks a uniqueness constraint that lint could not see; the run
+reports a duplicate unique key and names the earlier entry.
 The reported error identifies the failing entry. Execution stops, and the CLI
 also writes `LAYOUT.prefix.wall.json` containing the successful entries.
 

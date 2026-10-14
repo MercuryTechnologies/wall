@@ -6,25 +6,28 @@ module Wall.Registry (
   brickDependencyFields,
   Catalog (..),
   CatalogEntry (..),
+  CatalogUnique (..),
   catalogOf,
   typeName,
   slotTypeName,
   inputSkeleton,
 ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), Value, object, (.=))
+import Data.Aeson (FromJSON (..), Result (..), ToJSON (..), Value (..), decodeStrict, fromJSON, object, (.=))
 import Data.Bifunctor (second)
 import Data.List (intercalate)
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Typeable (TyCon, Typeable, splitTyConApp, tyConModule, tyConName)
 import Type.Reflection (SomeTypeRep (..), TypeRep, typeRep)
-
-import Wall.Brick (Brick (..), BrickKey (..))
-import Wall.Dependencies (HasDependencies (..), Slot (..), SlotArity (..))
+import Wall.Brick (Brick (..), BrickKey (..), UniqueKey (..), UniquePart (..), uniquesFor)
+import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies (..), Slot (..), SlotArity (..))
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
 
 data SomeBrick
@@ -84,7 +87,7 @@ typeName :: SomeTypeRep -> Text
 typeName = T.pack . renderType False
 
 renderType :: Bool -> SomeTypeRep -> String
-renderType nested rep = case splitTyConApp rep of
+renderType nested representation = case splitTyConApp representation of
   (constructor, []) -> qualifiedName constructor
   (constructor, [element])
     | isListConstructor constructor -> "[" <> renderType False element <> "]"
@@ -119,11 +122,18 @@ inputSkeleton example =
     . Map.map (\value -> object ["type" .= jsonKind value, "example" .= value])
     $ valueToMap example
 
+data CatalogUnique = CatalogUnique
+  { catalogUniqueDependencies :: [Text]
+  , catalogUniqueInputs :: [Value]
+  }
+  deriving stock (Show, Eq)
+
 data CatalogEntry = CatalogEntry
   { catalogEntryBrick :: BrickKey
   , catalogEntryDescription :: Text
   , catalogEntryInput :: Value
   , catalogEntryDependencies :: Map Text Text
+  , catalogEntryUniques :: [CatalogUnique]
   , catalogEntryOutput :: Text
   }
   deriving stock (Show, Eq)
@@ -133,6 +143,8 @@ newtype Catalog = Catalog
   }
   deriving stock (Show, Eq)
 
+$(deriveJsonWith "catalogUnique" ''CatalogUnique)
+
 $(deriveJsonWith "catalogEntry" ''CatalogEntry)
 
 $(deriveJsonWith "catalog" ''Catalog)
@@ -141,12 +153,44 @@ catalogOf :: BrickRegistry -> Catalog
 catalogOf registry = Catalog {catalogBricks = map entry (Map.toList (registryBricks registry))}
   where
     entry :: (BrickKey, SomeBrick) -> CatalogEntry
-    entry (_, SomeBrick brick example outputRep _create) =
+    entry (_, SomeBrick brick example outputRepresentation _create) =
       CatalogEntry
         { catalogEntryBrick = brickKey brick
         , catalogEntryDescription = brickDescription brick
         , catalogEntryInput = inputSkeleton example
         , catalogEntryDependencies =
             Map.fromList (map (second slotTypeName) (brickDependencyFields brick))
-        , catalogEntryOutput = typeName outputRep
+        , catalogEntryUniques = case fromJSON example of
+            Error _ -> []
+            Success exampleInput ->
+              either
+                (const [])
+                (map catalogUniqueOf)
+                (uniquesFor brick exampleInput (placeholderReferences (brickDependencyFields brick)))
+        , catalogEntryOutput = typeName outputRepresentation
         }
+
+placeholderReferences :: [(Text, Slot)] -> Map Text (Bond BrickId)
+placeholderReferences =
+  Map.fromList
+    . map
+      ( \(slot, Slot {slotArity}) ->
+          ( slot
+          , case slotArity of
+              SlotOne -> Single (BrickId slot)
+              SlotMany -> Course [BrickId slot]
+          )
+      )
+
+catalogUniqueOf :: UniqueKey -> CatalogUnique
+catalogUniqueOf (UniqueKey parts) =
+  CatalogUnique
+    { catalogUniqueDependencies = mapMaybe dependencySlot (NE.toList parts)
+    , catalogUniqueInputs = mapMaybe inputValue (NE.toList parts)
+    }
+  where
+    dependencySlot (UniqueDependency (BrickId slot)) = Just slot
+    dependencySlot _ = Nothing
+    inputValue (UniqueInput text) = Just (decodedInput text)
+    inputValue _ = Nothing
+    decodedInput text = fromMaybe (String text) (decodeStrict (TE.encodeUtf8 text))

@@ -1,9 +1,11 @@
 module Wall.DependenciesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Test.Hspec
 
 import Wall
+import Wall.Dependencies (Bond (..))
 import Wall.Fixture
 
 data HandBandDependencies = HandBandDependencies
@@ -16,6 +18,9 @@ instance HasDependencies HandBandDependencies where
 
   positionalDependencies (manager, members) =
     mkDependenciesUnchecked [("manager", bondOne manager), ("members", bondMany members)]
+
+  dependencyReferences _ references =
+    (,) <$> referenceAt "manager" references <*> referencesAt "members" references
 
   dependencyFields _ =
     [ ("manager", Slot SlotOne (someRep (Proxy @UserOutput)))
@@ -40,6 +45,35 @@ spec = do
         `shouldBe` [ ("manager", Slot SlotOne (someRep (Proxy @UserOutput)))
                    , ("members", Slot SlotMany (someRep (Proxy @UserOutput)))
                    ]
+
+  describe "dependencyReferences" $ do
+    let targets =
+          Map.fromList
+            [ ("manager", Single (BrickId "b0"))
+            , ("members", Course [BrickId "b1", BrickId "b2"])
+            ]
+        roundTrip :: forall d. (HasDependencies d) => Proxy d -> Either DependencyError (Map.Map Text (Bond Text))
+        roundTrip proxy =
+          mortarTargets . positionalDependencies @d <$> dependencyReferences proxy targets
+        expected :: Either DependencyError (Map.Map Text (Bond Text))
+        expected = Right (Map.fromList [("manager", Single "b0"), ("members", Course ["b1", "b2"])])
+
+    it "inverts positionalDependencies for a derived instance" $
+      roundTrip (Proxy @BandDependencies) `shouldBe` expected
+
+    it "inverts positionalDependencies for a hand-written instance" $
+      roundTrip (Proxy @HandBandDependencies) `shouldBe` expected
+
+    it "reports a missing slot" $
+      either Just (const Nothing) (dependencyReferences (Proxy @BandDependencies) Map.empty)
+        `shouldBe` Just (MissingSlot "manager")
+
+    it "reports an arity mismatch" $
+      either
+        Just
+        (const Nothing)
+        (dependencyReferences (Proxy @BandDependencies) (Map.insert "members" (Single (BrickId "b1")) targets))
+        `shouldBe` Just (SlotArityMismatch "members" SlotMany)
 
   describe "hand-written HasDependencies" $
     it "matches the derived instance" $ do

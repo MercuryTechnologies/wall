@@ -1,9 +1,11 @@
 module Wall.RegistrySpec (spec) where
 
 import Control.Exception (evaluate)
+import Data.Aeson (toJSON)
 import Data.IORef (newIORef)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Test.Hspec
 
 import Wall
@@ -28,6 +30,13 @@ spec = do
     it "shows a list slot as a bracketed element type" $
       map catalogEntryDependencies (filter ((== BrickKey "band") . catalogEntryBrick) (catalogBricks (catalogOf (exampleBricks world))))
         `shouldBe` [Map.fromList [("manager", "Wall.Fixture.UserOutput"), ("members", "[Wall.Fixture.UserOutput]")]]
+
+    it "describes each unique key by its dependency slots and example inputs" $ do
+      let entries = catalogBricks (catalogOf collidingBricks)
+          uniques brick = fmap catalogEntryUniques (find ((== BrickKey brick) . catalogEntryBrick) entries)
+      uniques "user" `shouldBe` Just [CatalogUnique [] [toJSON ("syd@pinkfloyd.test" :: Text)]]
+      uniques "invoice" `shouldBe` Just [CatalogUnique ["customer"] [toJSON (10 :: Int)]]
+      uniques "billing-user" `shouldBe` Just []
 
     it "disambiguates same-named types from different modules" $ do
       let entries = catalogBricks (catalogOf collidingBricks)
