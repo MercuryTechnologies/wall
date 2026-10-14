@@ -70,7 +70,7 @@ user = Brick
   , brickInputValidation = \input ->
       check (T.isInfixOf "@" (email input)) "Invalid email"
   , brickRuntimeValidation = \_ () -> valid
-  , brickUniqueBy = \input -> Just (UniqueKey (email input))
+  , brickUniqueBy = \input () -> [onInput (email input)]
   , brickBuild = \capabilities input () -> createUser capabilities input
   }
 
@@ -98,7 +98,7 @@ greeting = Brick
   , brickDescription = "Greet a user"
   , brickInputValidation = const valid
   , brickRuntimeValidation = \input _ -> check (text input /= "") "Empty greeting"
-  , brickUniqueBy = const Nothing
+  , brickUniqueBy = \_ _ -> []
   , brickBuild = \capabilities input dependencies ->
       createGreeting capabilities input (greetingDependenciesUser dependencies)
   }
@@ -222,19 +222,40 @@ its checks with assertions from your test framework.
 fixtures should share an entry, such as two teams needing the same user.
 
 `ensure` uses `brickUniqueBy` to look up an earlier **ensured** entry within the
-current `graphOf` call:
+current `graphOf` call. `brickUniqueBy` receives the input and the same
+references you pass to `lay`, and returns a list of unique keys. Each key is an
+independent constraint, and `<>` combines parts into one composite key:
 
-- Matching brick key, unique key, and JSON inputs reuse the existing reference.
+```haskell
+user = Brick
+  { ...
+  , brickUniqueBy = \input () -> [onInput (email input), onInput (username input)]
+  }
+
+course = Brick
+  { ...
+  , brickUniqueBy = \input school -> [onInput (name input) <> onDependency school]
+  }
+```
+
+The first brick has two constraints: two users may not share an email, and
+separately may not share a username. The second has one: a course name is
+unique within a school, so the same name under another school is a different
+course. `onDependency` takes a `BrickReference`; with several dependencies,
+pattern match them as you would for `lay`.
+
+- Matching brick key, unique keys, and JSON inputs reuse the existing reference.
 - Matching keys with different inputs raise an error during layout construction.
-- `Nothing` from `brickUniqueBy` makes `ensure` behave like `lay`.
+- If some of a brick's keys match an earlier entry and others do not, `ensure`
+  raises an error rather than silently ignoring the difference.
+- `[]` from `brickUniqueBy` makes `ensure` behave like `lay`.
 
-Keys are scoped to the brick, so a prefix such as `"email:"` is optional. The
-reuse check compares inputs, not dependencies; the first ensured entry keeps
-its dependencies. Entries added with `lay` do not populate this lookup.
+Keys are scoped to the brick. Keys that include a dependency compare which entry
+it refers to, so the reuse check no longer ignores dependencies that are part of
+a key. Entries added with `lay` do not populate this lookup.
 
-This is layout-building reuse. It does not look up existing database rows or
-deduplicate a JSON layout during execution. Your capabilities decide how to
-handle objects that already exist.
+This is layout-building reuse. It does not look up existing database rows.
+Your capabilities decide how to handle objects that already exist.
 
 ## Layouts as data
 
@@ -285,6 +306,12 @@ JSON read from a file.
 Loading checks brick names, input decoding, unique ids, duplicate unique keys,
 dependency slots, target types, arity, and ordering, and runs each brick's
 `brickInputValidation` on its decoded inputs. It does not invoke capabilities.
+At load time a dependency in a unique key is identified by the id it refers to,
+so two entries with the same input and the same dependency id are a duplicate.
+Different ids can still produce the same dependency output (for example, a
+capability that returns an existing row), which loading cannot see. The runner
+checks again using the actual outputs and fails with a duplicate unique key,
+naming the earlier entry.
 At execution time, `brickInputValidation` runs again, then `brickRuntimeValidation`
 checks the input together with actual dependency outputs before `brickBuild`
 runs. Put checks that depend only on the input in `brickInputValidation`, as
@@ -362,7 +389,7 @@ Pass these subcommands to your executable (`cabal run seed-cli --` above):
 
 | Command | What it does |
 | --- | --- |
-| `catalog` | Print the registered bricks, input examples, and module-qualified dependency and output types as JSON. |
+| `catalog` | Print the registered bricks, input examples, module-qualified dependency and output types, and unique keys as JSON. |
 | `lint LAYOUT` | Load and validate a layout against this registry. |
 | `run LAYOUT` | Execute it and write `LAYOUT.runlog.json`. |
 | `mermaid LAYOUT` | Print a dependency flowchart. |
@@ -478,6 +505,9 @@ instance HasDependencies GreetingDependencies where
   positionalDependencies reference =
     mkDependenciesUnchecked [("user", bondOne reference)]
 
+  dependencyReferences _ references =
+    referenceAt "user" references
+
   dependencyFields _ =
     [("user", Slot SlotOne (someRep (Proxy @UserOutput)))]
 
@@ -492,6 +522,10 @@ one part:
   `BrickReference` for one dependency, a tuple for several, `()` for none.
 - `positionalDependencies` turns that into named slots. Use `bondOne` for a
   single reference and `bondMany` for a list.
+- `dependencyReferences` is the inverse of `positionalDependencies`: it rebuilds
+  the references from named slots, using `referenceAt` for a single slot and
+  `referencesAt` for a list. Wall uses it to evaluate `brickUniqueBy` when
+  linting, running, and building the catalog.
 - `dependencyFields` describes each slot's name, arity (`SlotOne` or
   `SlotMany`) and output type. Linting and `catalog` use it.
 - `buildDependencies` reads the resolved outputs back into your record, with
@@ -509,6 +543,9 @@ instance HasDependencies BandDependencies where
     mkDependenciesUnchecked
       [("manager", bondOne manager), ("members", bondMany members)]
 
+  dependencyReferences _ references =
+    (,) <$> referenceAt "manager" references <*> referencesAt "members" references
+
   dependencyFields _ =
     [ ("manager", Slot SlotOne (someRep (Proxy @UserOutput)))
     , ("members", Slot SlotMany (someRep (Proxy @UserOutput)))
@@ -520,7 +557,7 @@ instance HasDependencies BandDependencies where
       <*> fieldsAt "members" dependencies
 ```
 
-The slot names, arities and types must agree across the three members, and
+The slot names, arities and types must agree across the four members, and
 the compiler does not check that. A mismatch shows up when you lint or run the
 layout. Deriving them avoids that, and it is the reason to prefer
 `deriveDependencies` when you can. Writing the instance by hand also lets you

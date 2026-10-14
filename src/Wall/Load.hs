@@ -5,6 +5,7 @@ module Wall.Load (
 
 import Data.Aeson (FromJSON (..), Result (..), ToJSON, Value, encode, fromJSON)
 import Data.Foldable (for_)
+import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -16,7 +17,7 @@ import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep)
 
-import Wall.Brick (Brick (..), BrickKey (..), UniqueKey (..))
+import Wall.Brick (Brick (..), BrickKey (..), UniqueKey, uniquePartsText, uniquesFor)
 import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
 import Wall.Layout (Laid (..), Layout (..))
 import Wall.Registry (BrickRegistry (..), SomeBrick (..), brickDependencyFields, typeName)
@@ -80,22 +81,33 @@ validateLayout registry layout = case getValidation entries of
 
 duplicateUniqueKeys :: [Loaded] -> [Text]
 duplicateUniqueKeys =
-  concatMap (\((_, uniqueKey), first :| rest) -> map (\identifier -> problem identifier uniqueKey first) rest)
+  map problem
+    . nubBy (\left right -> (collisionLater left, collisionFirst left) == (collisionLater right, collisionFirst right))
+    . concatMap collisions
     . Map.toList
     . Map.fromListWith (flip (<>))
-    . mapMaybe uniqueOwner
+    . concatMap owners
   where
-    uniqueOwner Loaded {loadedId, loadedBrick, loadedInput} = do
-      uniqueKey <- brickUniqueBy loadedBrick loadedInput
-      pure ((brickKey loadedBrick, uniqueKey), loadedId :| [])
-    problem identifier uniqueKey firstOwner =
+    owners Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies} =
+      case uniquesFor loadedBrick loadedInput loadedDependencies of
+        Left _ -> []
+        Right uniqueKeys ->
+          map (\uniqueKey -> ((brickKey loadedBrick, uniqueKey), loadedId :| [])) (nub uniqueKeys)
+    collisions ((_, uniqueKey), first :| rest) = map (\later -> Collision later first uniqueKey) rest
+    problem Collision {collisionLater, collisionFirst, collisionKey} =
       "laid "
-        <> identifier
-        <> ": duplicate unique key \""
-        <> uniqueKeyText uniqueKey
-        <> "\" (already laid "
-        <> firstOwner
+        <> collisionLater
+        <> ": duplicate unique key "
+        <> uniquePartsText collisionKey
+        <> " (already laid "
+        <> collisionFirst
         <> ")"
+
+data Collision = Collision
+  { collisionLater :: Text
+  , collisionFirst :: Text
+  , collisionKey :: UniqueKey
+  }
 
 checkLaid ::
   BrickRegistry ->

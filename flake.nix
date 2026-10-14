@@ -62,7 +62,7 @@
                 nativeBuildInputs = [ pkgs.haskellPackages.hlint ];
               }
               ''
-                hlint ${self}
+                hlint --hint ${./.hlint.yaml} ${self}
                 touch $out
               '';
           format =

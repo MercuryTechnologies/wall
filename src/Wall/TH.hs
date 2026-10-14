@@ -9,7 +9,7 @@ import Data.Ord (comparing)
 import Language.Haskell.TH
 
 import Wall
-import Wall.Dependencies (bondMany, bondOne)
+import Wall.Dependencies (bondMany, bondOne, referenceAt, referencesAt)
 
 deriveDependencies :: Name -> Q [Dec]
 deriveDependencies targetName = do
@@ -85,6 +85,25 @@ deriveDependencies targetName = do
                 )
                 (InfixE (Just (ConE constructorName)) (VarE '(<$>)) (Just firstExpression))
                 restExpressions
+      referenceFunction = \case
+        SlotOne -> 'referenceAt
+        SlotMany -> 'referencesAt
+      referenceAtExpression slot (arity, _elementType) =
+        AppE
+          (AppE (VarE (referenceFunction arity)) (AppE (VarE 'mkText) (LitE (StringL slot))))
+          (VarE dependenciesMap)
+      referencesBody =
+        LamE [VarP dependenciesMap] $
+          case map (uncurry referenceAtExpression) slots of
+            [] -> AppE (VarE 'pure) (ConE '())
+            [single] -> single
+            (firstExpression : restExpressions) ->
+              foldl
+                ( \accumulator expression ->
+                    InfixE (Just accumulator) (VarE '(<*>)) (Just expression)
+                )
+                (InfixE (Just (ConE (tupleDataName (length slots)))) (VarE '(<$>)) (Just firstExpression))
+                restExpressions
       slotEntry (slot, (arity, elementType)) =
         TupE
           [ Just (AppE (VarE 'mkText) (LitE (StringL slot)))
@@ -109,6 +128,7 @@ deriveDependencies targetName = do
                   referenceType
               )
           , FunD 'positionalDependencies [Clause [] (NormalB smartBody) []]
+          , FunD 'dependencyReferences [Clause [WildP] (NormalB referencesBody) []]
           , FunD
               'dependencyFields
               [Clause [WildP] (NormalB (ListE (map slotEntry slots))) []]

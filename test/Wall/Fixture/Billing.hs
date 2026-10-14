@@ -33,7 +33,7 @@ billingUser =
     , brickDescription = "Create a billing user"
     , brickInputValidation = const valid
     , brickRuntimeValidation = \_ _ -> valid
-    , brickUniqueBy = const Nothing
+    , brickUniqueBy = \_ _ -> []
     , brickBuild = \_ (BillingUserInput billingPlan) () -> pure (Right (UserOutput billingPlan))
     }
 
@@ -59,7 +59,7 @@ invoice =
     , brickDescription = "Create an invoice for a billing user"
     , brickInputValidation = const valid
     , brickRuntimeValidation = \_ _ -> valid
-    , brickUniqueBy = const Nothing
+    , brickUniqueBy = \input customer -> [onInput (amount input) <> onDependency customer]
     , brickBuild = \_ _ dependencies ->
         pure (Right (InvoiceOutput (billingUserId (invoiceDependenciesCustomer dependencies))))
     }

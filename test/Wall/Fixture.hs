@@ -86,7 +86,7 @@ user =
     , brickInputValidation = \input ->
         check (T.isInfixOf "@" (email input)) (InvalidEmail (email input))
     , brickRuntimeValidation = \_ _ -> valid
-    , brickUniqueBy = \input -> Just (UniqueKey ("email:" <> email input))
+    , brickUniqueBy = \input () -> [onInput (email input)]
     , brickBuild = \capabilities input () -> createUser capabilities input
     }
 
@@ -130,7 +130,7 @@ team =
         check
           (userId (teamDependenciesAdmin dependencies) /= userId (teamDependenciesMember dependencies))
           TeamNeedsTwoPeople
-    , brickUniqueBy = const Nothing
+    , brickUniqueBy = \_ _ -> []
     , brickBuild = \capabilities input dependencies ->
         Right
           <$> createTeam
@@ -180,7 +180,7 @@ post =
     , brickInputValidation = \(PostInput postTitle _) ->
         check (postTitle /= "") TitleEmpty
     , brickRuntimeValidation = \_ _ -> valid
-    , brickUniqueBy = const Nothing
+    , brickUniqueBy = \_ _ -> []
     , brickBuild = \capabilities input dependencies ->
         createPost
           capabilities
@@ -227,7 +227,7 @@ band =
         check (bandName input /= "") BandNameEmpty
     , brickRuntimeValidation = \_ dependencies ->
         check (not (null (bandDependenciesMembers dependencies))) BandHasNoMembers
-    , brickUniqueBy = const Nothing
+    , brickUniqueBy = \input (manager, _members) -> [onInput (bandName input) <> onDependency manager]
     , brickBuild = \capabilities input dependencies ->
         case nonEmpty (map userId (bandDependenciesMembers dependencies)) of
           Nothing -> pure (Left BandHasNoMembers)

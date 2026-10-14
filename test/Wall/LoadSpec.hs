@@ -92,6 +92,27 @@ spec = do
         Left errors -> errors `shouldSatisfy` hasError "duplicate unique key"
         Right _ -> fail "expected a lint failure"
 
+    it "flags the same input under the same dependency as a duplicate unique key" $ do
+      let doubled = graphOf "doubled-band" $ do
+            manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
+            _ <- lay band (BandInput "Pink Floyd") (manager, [])
+            _ <- lay band (BandInput "Pink Floyd") (manager, [])
+            pure ()
+      case loadLayout registry (toJSON doubled) of
+        Left errors -> errors `shouldSatisfy` hasError "b2: duplicate unique key [\"Pink Floyd\", b0] (already laid b1)"
+        Right _ -> fail "expected a lint failure"
+
+    it "allows the same input under a different dependency" $ do
+      let separate = graphOf "separate-bands" $ do
+            steve <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
+            bob <- lay user (UserInput "Bob Klose" "bob@pinkfloyd.test") ()
+            _ <- lay band (BandInput "Pink Floyd") (steve, [])
+            _ <- lay band (BandInput "Pink Floyd") (bob, [])
+            pure ()
+      case loadLayout registry (toJSON separate) of
+        Left errors -> fail (show errors)
+        Right loaded -> length loaded `shouldBe` 4
+
     it "the trial: accumulates independent faults in one pass" $ do
       let broken =
             map
