@@ -89,15 +89,14 @@ spec = do
               (RunCauseValidation (toJSON (InvalidEmail "not-an-email") :| []))
           )
 
-    it "don't leave me now: ensure reuses by brick id, so one laid brick creates one user" $ do
-      let ensured = graphOf "ensured" $ do
-            admin <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+    it "don't leave me now: passing a reference twice creates one user" $ do
+      let shared = graphOf "shared" $ do
+            admin <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") ()
             seeded <- lay team (TeamInput "Pink Floyd") (admin, member)
-            author <- ensure user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
-            lay post (PostInput "Echoes" "Overhead the albatross") (author, seeded)
-      map laidId (layoutLaid ensured) `shouldBe` ["b0", "b1", "b2", "b3"]
-      (world, outcome) <- runWall (layoutLaid ensured)
+            lay post (PostInput "Echoes" "Overhead the albatross") (admin, seeded)
+      map laidId (layoutLaid shared) `shouldBe` ["b0", "b1", "b2", "b3"]
+      (world, outcome) <- runWall (layoutLaid shared)
       runFailure outcome `shouldBe` Nothing
       finalWorld <- readIORef world
       length (worldUsers finalWorld) `shouldBe` 2
@@ -131,7 +130,7 @@ spec = do
       (world, outcome) <- runWall (layoutLaid solo)
       runFailure outcome
         `shouldBe` Just
-          (RunError "b1" (BrickKey "band") (RunCauseValidation (toJSON BandHasNoMembers :| [])))
+          (RunError "b1" (BrickKey "band") (RunCauseBrick (toJSON BandHasNoMembers)))
       finalWorld <- readIORef world
       worldBands finalWorld `shouldBe` []
 
@@ -162,7 +161,7 @@ spec = do
         Left errors -> expectationFailure (show errors)
         Right RunReport {reportLog} -> runLogFailure reportLog `shouldBe` Nothing
 
-    it "the thin ice: brick validation fails before any capabilities mutation" $ do
+    it "the thin ice: a brick can refuse before any capabilities mutation" $ do
       let solo = graphOf "solo" $ do
             only <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ()
             _ <- lay team (TeamInput "One Man Band") (only, only)
@@ -170,7 +169,37 @@ spec = do
       (world, outcome) <- runWall (layoutLaid solo)
       runFailure outcome
         `shouldBe` Just
-          (RunError "b1" (BrickKey "team") (RunCauseValidation (toJSON TeamNeedsTwoPeople :| [])))
+          (RunError "b1" (BrickKey "team") (RunCauseBrick (toJSON TeamNeedsTwoPeople)))
       Map.keys (runCommitted outcome) `shouldBe` [BrickId "b0"]
       finalWorld <- readIORef world
       worldTeams finalWorld `shouldBe` []
+
+    it "reuses existing users when the same layout runs twice against one world" $ do
+      world <- newIORef emptyWorld
+      let layout = toJSON (graphOf "the-wall" seedPost)
+          runOnce = runLayout (exampleBricks world) layout
+      first <- runOnce
+      second <- runOnce
+      case (first, second) of
+        (Right firstReport, Right secondReport) -> do
+          runLogFailure (reportLog firstReport) `shouldBe` Nothing
+          runLogFailure (reportLog secondReport) `shouldBe` Just (RunError "b3" (BrickKey "post") (RunCauseBrick (toJSON DuplicatePost)))
+          map recordOutput (take 2 (runLogRecords (reportLog secondReport)))
+            `shouldBe` map recordOutput (take 2 (runLogRecords (reportLog firstReport)))
+        _ -> expectationFailure "expected both runs to load"
+      finalWorld <- readIORef world
+      length (worldUsers finalWorld) `shouldBe` 2
+
+    it "fails when the email is taken by a different user" $ do
+      world <- newIORef emptyWorld
+      let runUser name =
+            runLayout
+              (exampleBricks world)
+              (toJSON (graphOf "one" (lay user (UserInput name "syd@pinkfloyd.test") ())))
+      _ <- runUser "Syd Barrett"
+      second <- runUser "Roger Waters"
+      case second of
+        Right report ->
+          runLogFailure (reportLog report)
+            `shouldBe` Just (RunError "b0" (BrickKey "user") (RunCauseBrick (toJSON (DuplicateEmail "syd@pinkfloyd.test"))))
+        Left errors -> expectationFailure (show errors)

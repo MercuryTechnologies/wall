@@ -46,7 +46,7 @@ import Data.Aeson (ToJSON)
 import Data.Aeson.TH (Options (..), defaultOptions, deriveJSON)
 import Data.ByteString.Lazy (ByteString)
 import Data.ByteString.Lazy.Char8 qualified as BLC
-import Data.IORef (IORef, atomicModifyIORef')
+import Data.IORef (IORef, atomicModifyIORef', readIORef)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -74,8 +74,9 @@ data UserError = InvalidEmail Text | DuplicateEmail Text
 
 $(deriveJSON defaultOptions ''UserError)
 
-newtype UserCapabilities m = UserCapabilities
-  { createUser :: UserInput -> m (Either UserError UserOutput)
+data UserCapabilities m = UserCapabilities
+  { findUser :: UserInput -> m (Maybe UserOutput)
+  , createUser :: UserInput -> m (Either UserError UserOutput)
   }
 
 user :: Brick UserInput () UserError UserCapabilities UserOutput
@@ -85,9 +86,11 @@ user =
     , brickDescription = "Create a user"
     , brickInputValidation = \input ->
         check (T.isInfixOf "@" (email input)) (InvalidEmail (email input))
-    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \input () -> [onInput (email input)]
-    , brickBuild = \capabilities input () -> createUser capabilities input
+    , brickBuild = \capabilities input () ->
+        findUser capabilities input >>= \case
+          Just existing -> pure (Right existing)
+          Nothing -> createUser capabilities input
     }
 
 newtype TeamId = TeamId Text
@@ -126,18 +129,13 @@ team =
     , brickDescription = "Create a team with an admin and a member"
     , brickInputValidation = \input ->
         check (teamName input /= "") TeamNameEmpty
-    , brickRuntimeValidation = \_ dependencies ->
-        check
-          (userId (teamDependenciesAdmin dependencies) /= userId (teamDependenciesMember dependencies))
-          TeamNeedsTwoPeople
     , brickUniqueBy = \_ _ -> []
     , brickBuild = \capabilities input dependencies ->
-        Right
-          <$> createTeam
-            capabilities
-            input
-            (userId (teamDependenciesAdmin dependencies))
-            (userId (teamDependenciesMember dependencies))
+        let admin = userId (teamDependenciesAdmin dependencies)
+            member = userId (teamDependenciesMember dependencies)
+         in if admin == member
+              then pure (Left TeamNeedsTwoPeople)
+              else Right <$> createTeam capabilities input admin member
     }
 
 newtype PostId = PostId Text
@@ -179,7 +177,6 @@ post =
     , brickDescription = "Create a post by an author in a team"
     , brickInputValidation = \(PostInput postTitle _) ->
         check (postTitle /= "") TitleEmpty
-    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \_ _ -> []
     , brickBuild = \capabilities input dependencies ->
         createPost
@@ -225,8 +222,6 @@ band =
     , brickDescription = "Create a band with a manager and its members"
     , brickInputValidation = \input ->
         check (bandName input /= "") BandNameEmpty
-    , brickRuntimeValidation = \_ dependencies ->
-        check (not (null (bandDependenciesMembers dependencies))) BandHasNoMembers
     , brickUniqueBy = \input (manager, _members) -> [onInput (bandName input) <> onDependency manager]
     , brickBuild = \capabilities input dependencies ->
         case nonEmpty (map userId (bandDependenciesMembers dependencies)) of
@@ -254,7 +249,14 @@ emptyWorld = World [] [] [] []
 userCapabilities :: IORef World -> UserCapabilities IO
 userCapabilities world =
   UserCapabilities
-    { createUser = \input ->
+    { findUser = \input -> do
+        current <- readIORef world
+        pure
+          ( case break (== input) (worldUsers current) of
+              (before, _ : _) -> Just (UserOutput (UserId (identifier 'u' before)))
+              _ -> Nothing
+          )
+    , createUser = \input ->
         atomicModifyIORef' world $ \current ->
           if email input `elem` map email (worldUsers current)
             then (current, Left (DuplicateEmail (email input)))

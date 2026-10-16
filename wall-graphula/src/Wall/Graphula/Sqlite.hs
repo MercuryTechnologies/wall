@@ -12,7 +12,7 @@ import Control.Monad.Logger (runNoLoggingT)
 import Control.Monad.Trans.Reader (ReaderT)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Database.Persist (Entity, Key, PersistEntity, PersistEntityBackend, checkUnique, get, insertKey, insertUnique, selectList)
+import Database.Persist (Entity, Key, PersistEntity, PersistEntityBackend, checkUnique, get, insertKey, insertUnique, selectList, toPersistFields)
 import Database.Persist.Sql (Migration, SqlBackend, runMigrationQuiet, runSqlConn)
 import Database.Persist.Sqlite (withSqliteConn)
 import UnliftIO.Exception (tryAny)
@@ -37,7 +37,9 @@ insertKeyed ::
   ReaderT SqlBackend IO (Either Text (Key a))
 insertKeyed key record =
   get key >>= \case
-    Just _ -> pure (Left "key already exists")
+    Just existing
+      | toPersistFields existing == toPersistFields record -> pure (Right key)
+      | otherwise -> pure (Left "key already exists")
     Nothing ->
       checkUnique record >>= \case
         Just _ -> pure (Left "unique constraint violated")

@@ -199,9 +199,6 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
     orFail
       (RunCauseValidation . fmap toJSON)
       (getValidation (brickInputValidation loadedBrick loadedInput))
-    orFail
-      (RunCauseValidation . fmap toJSON)
-      (getValidation (brickRuntimeValidation loadedBrick loadedInput dependencies))
     uniqueKeys <- orFail RunCauseDependency (uniquesFor loadedBrick loadedInput loadedDependencies)
     let resolved = nub (map resolveKey uniqueKeys)
     for_ resolved $ \key ->

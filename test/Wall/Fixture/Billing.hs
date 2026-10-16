@@ -32,7 +32,6 @@ billingUser =
     { brickKey = BrickKey "billing-user"
     , brickDescription = "Create a billing user"
     , brickInputValidation = const valid
-    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \_ _ -> []
     , brickBuild = \_ (BillingUserInput billingPlan) () -> pure (Right (UserOutput billingPlan))
     }
@@ -58,7 +57,6 @@ invoice =
     { brickKey = BrickKey "invoice"
     , brickDescription = "Create an invoice for a billing user"
     , brickInputValidation = const valid
-    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \input customer -> [onInput (amount input) <> onDependency customer]
     , brickBuild = \_ _ dependencies ->
         pure (Right (InvoiceOutput (billingUserId (invoiceDependenciesCustomer dependencies))))
@@ -68,5 +66,5 @@ collidingBricks :: BrickRegistry
 collidingBricks =
   registerBrick invoice (NoCapabilities (pure ())) (InvoiceInput 10)
     . registerBrick billingUser (NoCapabilities (pure ())) (BillingUserInput "pro")
-    . registerBrick Fixture.user (Fixture.UserCapabilities (const (pure (Right (Fixture.UserOutput (Fixture.UserId "u0")))))) (Fixture.UserInput "Syd Barrett" "syd@pinkfloyd.test")
+    . registerBrick Fixture.user (Fixture.UserCapabilities (const (pure Nothing)) (const (pure (Right (Fixture.UserOutput (Fixture.UserId "u0")))))) (Fixture.UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks
