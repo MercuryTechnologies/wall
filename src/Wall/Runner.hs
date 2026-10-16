@@ -11,7 +11,7 @@ module Wall.Runner (
   describeRunError,
 ) where
 
-import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT, except, runExceptT, throwE, withExceptT)
 import Data.Aeson (Result (..), ToJSON (..), Value (..), encode, fromJSON, object, (.=))
 import Data.Dynamic (Dynamic, toDyn)
@@ -148,11 +148,11 @@ data RunReport = RunReport
   }
   deriving stock (Show, Eq)
 
-runLayout :: BrickRegistry -> Value -> IO (Either (NonEmpty Text) RunReport)
-runLayout registry value = case loadLayout registry value of
+runLayout :: (Monad m) => BrickRegistry env -> env m -> Value -> m (Either (NonEmpty Text) RunReport)
+runLayout registry environment value = case loadLayout registry value of
   Left errors -> pure (Left errors)
   Right loaded -> do
-    outcome <- runLoaded loaded
+    outcome <- runLoaded environment loaded
     pure (Right (RunReport (logOf outcome) (prefixOf outcome)))
   where
     name = case fromJSON value of
@@ -181,18 +181,18 @@ data RunnerState = RunnerState
   , runnerUniques :: Map (BrickKey, [Value]) Text
   }
 
-runLoaded :: [Loaded] -> IO RunOutcome
-runLoaded = go (RunnerState Map.empty [] Map.empty)
+runLoaded :: (Monad m) => env m -> [Loaded env] -> m RunOutcome
+runLoaded environment = go (RunnerState Map.empty [] Map.empty)
   where
     go state [] = pure (RunOutcome (reverse (runnerRecords state)) Nothing)
     go state (loaded : rest) =
-      runBrick state loaded >>= \case
+      runBrick environment state loaded >>= \case
         Left failure ->
           pure (RunOutcome (reverse (runnerRecords state)) (Just failure))
         Right state' -> go state' rest
 
-runBrick :: RunnerState -> Loaded -> IO (Either RunError RunnerState)
-runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, loadedCreateIO} =
+runBrick :: (Monad m) => env m -> RunnerState -> Loaded env -> m (Either RunError RunnerState)
+runBrick environment state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, loadedCapability} =
   runExceptT $ do
     dynamics <- orFail RunCauseDependency (Map.traverseWithKey resolveSlot loadedDependencies)
     dependencies <- orFail RunCauseDependency (buildDependencies dynamics)
@@ -204,7 +204,7 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
     for_ resolved $ \key ->
       for_ (Map.lookup (brickKey loadedBrick, key) (runnerUniques state)) $ \earlier ->
         throwE (runError (RunCauseDuplicateUnique earlier))
-    built <- liftIO (loadedCreateIO loadedInput dependencies)
+    built <- lift (brickBuild loadedBrick (loadedCapability environment) loadedInput dependencies)
     output <- orFail (RunCauseBrick . toJSON) built
     pure (record resolved (RunnerOutput (toJSON output) (toDyn output)))
   where
@@ -216,7 +216,7 @@ runBrick state Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies, l
       UniqueInput text -> String text
       UniqueDependency target -> maybe Null runnerOutputValue (Map.lookup target (runnerOutputs state))
 
-    orFail :: (x -> RunCause) -> Either x a -> ExceptT RunError IO a
+    orFail :: (Monad n) => (x -> RunCause) -> Either x a -> ExceptT RunError n a
     orFail cause = withExceptT (runError . cause) . except
 
     resolveSlot slot =

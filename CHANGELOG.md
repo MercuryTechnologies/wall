@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Breaking: capabilities were fixed to `IO`. The capabilities are now
+  polymorphic and choice is deferred to run time.
+
 ## 0.2.0
 
 - Breaking: remove `brickRuntimeValidation`. Check dependency outputs in `brickBuild` and return `Left` instead.

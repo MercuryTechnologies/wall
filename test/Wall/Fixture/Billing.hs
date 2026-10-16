@@ -7,6 +7,7 @@ module Wall.Fixture.Billing (
   UserOutput (..),
   InvoiceOutput (..),
   collidingBricks,
+  collidingCapabilities,
 ) where
 
 import Data.Aeson (ToJSON)
@@ -62,9 +63,16 @@ invoice =
         pure (Right (InvoiceOutput (billingUserId (invoiceDependenciesCustomer dependencies))))
     }
 
-collidingBricks :: BrickRegistry
+collidingCapabilities :: Fixture.UserCapabilities IO
+collidingCapabilities =
+  Fixture.UserCapabilities
+    { Fixture.findUser = const (pure Nothing)
+    , Fixture.createUser = const (pure (Right (Fixture.UserOutput (Fixture.UserId "u0"))))
+    }
+
+collidingBricks :: BrickRegistry Fixture.UserCapabilities
 collidingBricks =
-  registerBrick invoice (NoCapabilities (pure ())) (InvoiceInput 10)
-    . registerBrick billingUser (NoCapabilities (pure ())) (BillingUserInput "pro")
-    . registerBrick Fixture.user (Fixture.UserCapabilities (const (pure Nothing)) (const (pure (Right (Fixture.UserOutput (Fixture.UserId "u0")))))) (Fixture.UserInput "Syd Barrett" "syd@pinkfloyd.test")
+  registerBrick invoice (\_ -> NoCapabilities (pure ())) (InvoiceInput 10)
+    . registerBrick billingUser (\_ -> NoCapabilities (pure ())) (BillingUserInput "pro")
+    . registerBrick Fixture.user id (Fixture.UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks

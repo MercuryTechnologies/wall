@@ -1,6 +1,7 @@
 module Wall.RunnerSpec (spec) where
 
 import Control.Monad (forM_, replicateM_)
+import Control.Monad.Trans.State.Strict (State, modify, runState)
 import Data.Aeson (Value (Array), eitherDecode, encode, toJSON)
 import Data.IORef (newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -20,10 +21,10 @@ spec = do
   let runWall laids = do
         world <- newIORef emptyWorld
         let layout = (graphOf "the-wall" seedPost) {layoutLaid = laids}
-        case loadLayout (exampleBricks world) (toJSON layout) of
+        case loadLayout exampleBricks (toJSON layout) of
           Left errors -> fail (show errors)
           Right loaded -> do
-            outcome <- runLoaded loaded
+            outcome <- runLoaded (fixtureCapabilities world) loaded
             pure (world, outcome)
   describe "runLoaded" $ do
     it "outside the wall: runs the seed-post graph end to end" $ do
@@ -78,9 +79,10 @@ spec = do
               , loadedBrick = user
               , loadedInput = UserInput "Nick Mason" "not-an-email"
               , loadedDependencies = Map.empty :: Map.Map Text (Bond BrickId)
-              , loadedCreateIO = \_ _ -> pure (Right (UserOutput (UserId "u0")))
+              , loadedCapability = fixtureUsers
               }
-      outcome <- runLoaded [loaded]
+      world <- newIORef emptyWorld
+      outcome <- runLoaded (fixtureCapabilities world) [loaded]
       runFailure outcome
         `shouldBe` Just
           ( RunError
@@ -112,7 +114,7 @@ spec = do
     it "wish you were here: a JSON-authored fan-in runs the same as the Haskell one" $ do
       world <- newIORef emptyWorld
       value <- either fail pure (eitherDecode seedBandJson)
-      report <- runLayout (exampleBricks world) value
+      report <- runLayout exampleBricks (fixtureCapabilities world) value
       case report of
         Left errors -> expectationFailure (show errors)
         Right RunReport {reportLog} -> do
@@ -141,7 +143,7 @@ spec = do
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) first
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) second
             pure ()
-      report <- runLayout Billing.collidingBricks (toJSON aliased)
+      report <- runLayout Billing.collidingBricks Billing.collidingCapabilities (toJSON aliased)
       case report of
         Left errors -> expectationFailure (show errors)
         Right RunReport {reportLog} -> do
@@ -156,7 +158,7 @@ spec = do
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) first
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) second
             pure ()
-      report <- runLayout Billing.collidingBricks (toJSON distinct)
+      report <- runLayout Billing.collidingBricks Billing.collidingCapabilities (toJSON distinct)
       case report of
         Left errors -> expectationFailure (show errors)
         Right RunReport {reportLog} -> runLogFailure reportLog `shouldBe` Nothing
@@ -177,7 +179,7 @@ spec = do
     it "reuses existing users when the same layout runs twice against one world" $ do
       world <- newIORef emptyWorld
       let layout = toJSON (graphOf "the-wall" seedPost)
-          runOnce = runLayout (exampleBricks world) layout
+          runOnce = runLayout exampleBricks (fixtureCapabilities world) layout
       first <- runOnce
       second <- runOnce
       case (first, second) of
@@ -194,7 +196,8 @@ spec = do
       world <- newIORef emptyWorld
       let runUser name =
             runLayout
-              (exampleBricks world)
+              exampleBricks
+              (fixtureCapabilities world)
               (toJSON (graphOf "one" (lay user (UserInput name "syd@pinkfloyd.test") ())))
       _ <- runUser "Syd Barrett"
       second <- runUser "Roger Waters"
@@ -203,3 +206,56 @@ spec = do
           runLogFailure (reportLog report)
             `shouldBe` Just (RunError "b0" (BrickKey "user") (RunCauseBrick (toJSON (DuplicateEmail "syd@pinkfloyd.test"))))
         Left errors -> expectationFailure (show errors)
+
+  describe "environment" $ do
+    it "runs in a pure monad" $ do
+      let layout = graphOf "pure" (lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ())
+          (report, notes) =
+            runState
+              (runLayout splitBricks splitEnvironment (toJSON layout))
+              []
+      case report of
+        Left errors -> expectationFailure (show errors)
+        Right RunReport {reportLog} -> runLogFailure reportLog `shouldBe` Nothing
+      notes `shouldBe` ["member:syd@pinkfloyd.test"]
+
+    it "gives two bricks of one capability type separate implementations" $ do
+      let layout = graphOf "split" $ do
+            _ <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ()
+            lay adminUser (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+          (report, notes) =
+            runState
+              (runLayout splitBricks splitEnvironment (toJSON layout))
+              []
+      case report of
+        Left errors -> expectationFailure (show errors)
+        Right RunReport {reportLog} -> runLogFailure reportLog `shouldBe` Nothing
+      notes `shouldBe` ["member:syd@pinkfloyd.test", "admin:roger@pinkfloyd.test"]
+
+data SplitEnvironment m = SplitEnvironment
+  { splitMembers :: UserCapabilities m
+  , splitAdmins :: UserCapabilities m
+  }
+
+adminUser :: Brick UserInput () UserError UserCapabilities UserOutput
+adminUser = user {brickKey = BrickKey "admin-user"}
+
+recordingUsers :: (Monad m) => (Text -> m ()) -> UserCapabilities m
+recordingUsers note =
+  UserCapabilities
+    { findUser = const (pure Nothing)
+    , createUser = \input -> Right (UserOutput (UserId (email input))) <$ note (email input)
+    }
+
+splitEnvironment :: SplitEnvironment (State [Text])
+splitEnvironment =
+  SplitEnvironment
+    { splitMembers = recordingUsers (\identifier -> modify (<> ["member:" <> identifier]))
+    , splitAdmins = recordingUsers (\identifier -> modify (<> ["admin:" <> identifier]))
+    }
+
+splitBricks :: BrickRegistry SplitEnvironment
+splitBricks =
+  registerBrick adminUser splitAdmins (UserInput "Roger Waters" "roger@pinkfloyd.test")
+    . registerBrick user splitMembers (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+    $ emptyBricks

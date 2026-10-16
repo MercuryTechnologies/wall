@@ -1,4 +1,5 @@
 module Wall.Registry (
+  Capability,
   SomeBrick (..),
   BrickRegistry (..),
   emptyBricks,
@@ -30,7 +31,9 @@ import Wall.Brick (Brick (..), BrickKey (..), UniqueKey (..), UniquePart (..), u
 import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies (..), Slot (..), SlotArity (..))
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
 
-data SomeBrick
+type Capability env c = forall m. (Monad m) => env m -> c m
+
+data SomeBrick env
   = forall i d e c o.
     ( Typeable i
     , Typeable o
@@ -44,17 +47,17 @@ data SomeBrick
       (Brick i d e c o)
       Value
       SomeTypeRep
-      (i -> d -> IO (Either e o))
+      (Capability env c)
 
-newtype BrickRegistry = BrickRegistry
-  { registryBricks :: Map BrickKey SomeBrick
+newtype BrickRegistry env = BrickRegistry
+  { registryBricks :: Map BrickKey (SomeBrick env)
   }
 
-emptyBricks :: BrickRegistry
+emptyBricks :: BrickRegistry env
 emptyBricks = BrickRegistry Map.empty
 
 registerBrick ::
-  forall i d e c o.
+  forall i d e c o env.
   ( Typeable i
   , Typeable o
   , ToJSON i
@@ -63,8 +66,8 @@ registerBrick ::
   , ToJSON e
   , HasDependencies d
   ) =>
-  Brick i d e c o -> c IO -> i -> BrickRegistry -> BrickRegistry
-registerBrick brick capabilities example registry = case Map.lookup brickIdentifier (registryBricks registry) of
+  Brick i d e c o -> Capability env c -> i -> BrickRegistry env -> BrickRegistry env
+registerBrick brick capability example registry = case Map.lookup brickIdentifier (registryBricks registry) of
   Just _ ->
     error
       ("registerBrick: duplicate brick key " <> T.unpack (brickKeyText brickIdentifier))
@@ -73,12 +76,11 @@ registerBrick brick capabilities example registry = case Map.lookup brickIdentif
       { registryBricks =
           Map.insert
             brickIdentifier
-            (SomeBrick brick (toJSON example) (SomeTypeRep (typeRep :: TypeRep o)) create)
+            (SomeBrick brick (toJSON example) (SomeTypeRep (typeRep :: TypeRep o)) capability)
             (registryBricks registry)
       }
   where
     brickIdentifier = brickKey brick
-    create = brickBuild brick capabilities
 
 brickDependencyFields :: forall d i e c o. (HasDependencies d) => Brick i d e c o -> [(Text, Slot)]
 brickDependencyFields _ = dependencyFields (Proxy @d)
@@ -149,11 +151,11 @@ $(deriveJsonWith "catalogEntry" ''CatalogEntry)
 
 $(deriveJsonWith "catalog" ''Catalog)
 
-catalogOf :: BrickRegistry -> Catalog
+catalogOf :: BrickRegistry env -> Catalog
 catalogOf registry = Catalog {catalogBricks = map entry (Map.toList (registryBricks registry))}
   where
-    entry :: (BrickKey, SomeBrick) -> CatalogEntry
-    entry (_, SomeBrick brick example outputRepresentation _create) =
+    entry :: (BrickKey, SomeBrick env) -> CatalogEntry
+    entry (_, SomeBrick brick example outputRepresentation _capability) =
       CatalogEntry
         { catalogEntryBrick = brickKey brick
         , catalogEntryDescription = brickDescription brick

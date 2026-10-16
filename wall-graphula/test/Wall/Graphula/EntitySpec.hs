@@ -43,20 +43,18 @@ spec :: Spec
 spec = do
   describe "entity bricks" $ do
     it "registers a default brick per entity and a keyed School" $
-      withSqliteCapabilities migrateAll $ \_ capabilities ->
-        map catalogEntryBrick (catalogBricks (catalogOf (entityBricks capabilities)))
-          `shouldBe` map
-            BrickKey
-            ["course", "enrollment", "school", "school-keyed", "student", "teacher"]
+      map catalogEntryBrick (catalogBricks (catalogOf entityBricks))
+        `shouldBe` map
+          BrickKey
+          ["course", "enrollment", "school", "school-keyed", "student", "teacher"]
 
-    it "renders key-typed slots and outputs unambiguously" $
-      withSqliteCapabilities migrateAll $ \_ capabilities -> do
-        let entries = catalogBricks (catalogOf (entityBricks capabilities))
-            entry brick = find ((== brick) . catalogEntryBrick) entries
-        fmap (Map.lookup "school" . catalogEntryDependencies) (entry (BrickKey "teacher"))
-          `shouldBe` Just (Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.School")
-        fmap catalogEntryOutput (entry (BrickKey "teacher"))
-          `shouldBe` Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.Teacher"
+    it "renders key-typed slots and outputs unambiguously" $ do
+      let entries = catalogBricks (catalogOf entityBricks)
+          entry brick = find ((== brick) . catalogEntryBrick) entries
+      fmap (Map.lookup "school" . catalogEntryDependencies) (entry (BrickKey "teacher"))
+        `shouldBe` Just (Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.School")
+      fmap catalogEntryOutput (entry (BrickKey "teacher"))
+        `shouldBe` Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.Teacher"
 
     it "keeps foreign keys out of a brick's inputs" $ do
       let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (layoutLaid (graphOf "test" university))

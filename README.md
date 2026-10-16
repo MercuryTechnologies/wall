@@ -12,10 +12,11 @@ fixtures in a test, seed an application, or expose your own layout-running CLI.
   outputs of other bricks.
 - **Capabilities** supply the effects: database writes, API calls, or updates
   to an `IORef` in a test. You can use the same bricks with different capabilities.
+  They are supplied when a layout runs, not when bricks are registered.
 - A **layout** describes which bricks to create, their inputs, and their
   dependencies. Build one in Haskell or supply it as JSON.
-- A **registry** connects brick names to their definitions and concrete capabilities.
-  The runner uses it to load and execute a layout.
+- A **registry** connects brick names to their definitions and to the part of your
+  capabilities record each brick uses. The runner uses it to load and execute a layout.
 
 Building a layout does not execute it. You choose when to run it and which
 capabilities to give it. `wallMain` optionally exposes a registry as a CLI.
@@ -152,34 +153,43 @@ greetTwice someone = do
 Finish `app/Example.hs` with:
 
 ```haskell
-registryFor :: IORef [UserInput] -> IORef [Text] -> BrickRegistry
-registryFor users greetings =
-  registerBrick greeting greetingCapabilities (GreetingInput "Hello")
-    $ registerBrick user userCapabilities (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+data ExampleCapabilities m = ExampleCapabilities
+  { exampleUsers :: UserCapabilities m
+  , exampleGreetings :: GreetingCapabilities m
+  }
+
+registry :: BrickRegistry ExampleCapabilities
+registry =
+  registerBrick greeting exampleGreetings (GreetingInput "Hello")
+    $ registerBrick user exampleUsers (UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks
-  where
-    userCapabilities = UserCapabilities
-      { findUser = \input -> do
-          existing <- readIORef users
-          pure (UserOutput (email input) <$ find (== input) existing)
-      , createUser = \input -> do
-          existing <- readIORef users
-          if any ((== email input) . email) existing
-            then pure (Left "Email taken")
-            else do
-              modifyIORef' users (++ [input])
-              pure (Right (UserOutput (email input)))
-      }
-    greetingCapabilities = GreetingCapabilities $ \input output -> do
-      let message = text input <> ", " <> userEmail output
-      modifyIORef' greetings (++ [message])
-      pure (Right message)
+
+capabilitiesFor :: IORef [UserInput] -> IORef [Text] -> ExampleCapabilities IO
+capabilitiesFor users greetings =
+  ExampleCapabilities
+    { exampleUsers = UserCapabilities
+        { findUser = \input -> do
+            existing <- readIORef users
+            pure (UserOutput (email input) <$ find (== input) existing)
+        , createUser = \input -> do
+            existing <- readIORef users
+            if any ((== email input) . email) existing
+              then pure (Left "Email taken")
+              else do
+                modifyIORef' users (++ [input])
+                pure (Right (UserOutput (email input)))
+        }
+    , exampleGreetings = GreetingCapabilities $ \input output -> do
+        let message = text input <> ", " <> userEmail output
+        modifyIORef' greetings (++ [message])
+        pure (Right message)
+    }
 
 runExample :: IO ()
 runExample = do
   users <- newIORef []
   greetings <- newIORef []
-  result <- runLayout (registryFor users greetings) (toJSON helloLayout)
+  result <- runLayout registry (capabilitiesFor users greetings) (toJSON helloLayout)
   case result of
     Left errors -> fail (show errors)
     Right report -> case runLogFailure (reportLog report) of
@@ -193,13 +203,55 @@ runExample = do
           (fail "Unexpected greetings")
 ```
 
-`registerBrick` takes a brick, its capabilities in `IO`, and an example input
+`registerBrick` takes a brick, a function that picks that brick's capabilities
+out of your capabilities record (a field selector works), and an example input
 for its catalog entry. That example is documentation for callers, not a default
 input or an instruction to create anything. Brick keys must be unique in a registry.
 
-The `IORef`s belong to the caller, so a test can allocate fresh state, run a
-layout, and assert on the results. For a database-backed run, register
-capabilities that use your database connection instead.
+The registry holds no capability values, so you can build it, print its catalog,
+or lint a layout without a database connection or any other resource. Capabilities
+are supplied to `runLayout` when you run. The `IORef`s belong to the caller, so a
+test can allocate fresh state, run a layout, and assert on the results. For a
+database-backed run, build the record from your database connection instead.
+
+The record is parameterised by a monad, and `runLayout` works in any `Monad m`,
+so the same registry can run in `IO`, in a test monad, or in a pure `State`.
+Two bricks that share a capability type can use different fields of the record.
+Write capabilities as `MonadIO m => ...` when you want them to run in more than
+one monad.
+
+### Capability selectors must be monad-polymorphic
+
+A selector pinned to `IO` does not work, example:
+
+```haskell
+exampleUsersIO :: ExampleCapabilities IO -> UserCapabilities IO
+exampleUsersIO = exampleUsers
+
+badRegistry =
+  registerBrick user exampleUsersIO (UserInput "Syd Barrett" "syd@pinkfloyd.test") emptyBricks
+```
+
+GHC rejects it with a confusing error:
+
+```
+error: [GHC-25897]
+    • Couldn't match type ‘m’ with ‘IO’
+      Expected: ExampleCapabilities m -> UserCapabilities m
+        Actual: ExampleCapabilities IO -> UserCapabilities IO
+      ‘m’ is a rigid type variable bound by
+        a type expected by the context:
+          Capability ExampleCapabilities UserCapabilities
+```
+
+`Capability` is defined as,
+
+```haskell
+type Capability env c = forall m. (Monad m) => env m -> c m
+```
+
+The choice of `m` must be deferred until run time, see `runLayout`. See
+`capabilitiesFor` for the expected pattern.
 
 ### Build the example
 
@@ -307,9 +359,9 @@ The library exposes two execution paths:
 
 | API | Purpose |
 | --- | --- |
-| `loadLayout registry value` | Validate JSON against a registry without running capabilities; return load errors or `[Loaded]`. |
-| `runLoaded loaded` | Execute loaded entries; return a `RunOutcome` with successful records and an optional failure. |
-| `runLayout registry value` | Load and execute in one call; return load errors or a `RunReport`. |
+| `loadLayout registry value` | Validate JSON against a registry without running capabilities; return load errors or `[Loaded env]`. |
+| `runLoaded environment loaded` | Execute loaded entries; return a `RunOutcome` with successful records and an optional failure. |
+| `runLayout registry environment value` | Load and execute in one call; return load errors or a `RunReport`. |
 
 Both execution paths use the same runner. `runLayout` accepts an Aeson
 `Value`, so use `toJSON` for a Haskell layout or Aeson's `eitherDecode` for
@@ -373,21 +425,23 @@ existing outputs (see "Reusing existing outputs").
 
 ## Building your own CLI
 
-`wallMain :: BrickRegistry -> IO ()` exposes your registered bricks as a command
-line program. Continue the example by creating `app/Cli.hs`:
+`wallMain :: BrickRegistry env -> (forall a. (env IO -> IO a) -> IO a) -> IO ()`
+exposes your registered bricks as a command line program. The second argument
+acquires your capabilities for the duration of a run. Continue the example by creating `app/Cli.hs`:
 
 ```haskell
 module Main where
 
 import Data.IORef (newIORef)
-import Example (registryFor)
+import Example (capabilitiesFor, registry)
 import Wall (wallMain)
 
 main :: IO ()
-main = do
-  users <- newIORef []
-  greetings <- newIORef []
-  wallMain (registryFor users greetings)
+main =
+  wallMain registry $ \use -> do
+    users <- newIORef []
+    greetings <- newIORef []
+    use (capabilitiesFor users greetings)
 ```
 
 Add another executable stanza:
@@ -409,9 +463,10 @@ cabal run seed-cli -- lint hello.wall.json
 cabal run seed-cli -- run hello.wall.json
 ```
 
-This example's state lasts only for one invocation. A persistent CLI would
-acquire a database connection or API client and supply those capabilities before
-calling `wallMain`.
+This example's state lasts only for one invocation. A persistent CLI would open
+a database connection or API client inside the function passed to `wallMain`. It
+is only called for `run`, so `catalog`, `lint` and the other commands never open
+a connection or run migrations.
 
 ### Commands
 

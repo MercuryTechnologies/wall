@@ -81,11 +81,10 @@ registerNode ::
   , HasDependencies d
   ) =>
   (d -> i -> a) ->
-  EntityCapabilities IO ->
-  BrickRegistry ->
-  BrickRegistry
-registerNode build capabilities =
-  registerBrick (nodeBrick build) capabilities (exampleAt @i 0)
+  BrickRegistry EntityCapabilities ->
+  BrickRegistry EntityCapabilities
+registerNode build =
+  registerBrick (nodeBrick build) id (exampleAt @i 0)
 
 registerKeyedNode ::
   forall a i d.
@@ -97,8 +96,7 @@ registerKeyedNode ::
   , HasDependencies d
   ) =>
   (d -> i -> a) ->
-  EntityCapabilities IO ->
-  BrickRegistry ->
-  BrickRegistry
-registerKeyedNode build capabilities =
-  registerBrick (keyedNodeBrick build) capabilities (Keyed (toSqlKey 1) (exampleAt @i 0))
+  BrickRegistry EntityCapabilities ->
+  BrickRegistry EntityCapabilities
+registerKeyedNode build =
+  registerBrick (keyedNodeBrick build) id (Keyed (toSqlKey 1) (exampleAt @i 0))

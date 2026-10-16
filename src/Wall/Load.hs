@@ -20,10 +20,10 @@ import Type.Reflection (SomeTypeRep)
 import Wall.Brick (Brick (..), BrickKey (..), UniqueKey, uniquePartsText, uniquesFor)
 import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
 import Wall.Layout (Laid (..), Layout (..))
-import Wall.Registry (BrickRegistry (..), SomeBrick (..), brickDependencyFields, typeName)
+import Wall.Registry (BrickRegistry (..), Capability, SomeBrick (..), brickDependencyFields, typeName)
 import Wall.Validation (Validation (..), failure, getValidation, valid, validates)
 
-data Loaded
+data Loaded env
   = forall i d e c o.
   ( Typeable i
   , Typeable o
@@ -38,15 +38,15 @@ data Loaded
   , loadedBrick :: Brick i d e c o
   , loadedInput :: i
   , loadedDependencies :: Map Text (Bond BrickId)
-  , loadedCreateIO :: i -> d -> IO (Either e o)
+  , loadedCapability :: Capability env c
   }
 
-loadLayout :: BrickRegistry -> Value -> Either (NonEmpty Text) [Loaded]
+loadLayout :: BrickRegistry env -> Value -> Either (NonEmpty Text) [Loaded env]
 loadLayout registry value = case fromJSON value of
   Error err -> Left ("invalid layout: " <> T.pack err :| [])
   Success layout -> getValidation (validateLayout registry layout)
 
-validateLayout :: BrickRegistry -> Layout -> Validation (NonEmpty Text) [Loaded]
+validateLayout :: BrickRegistry env -> Layout -> Validation (NonEmpty Text) [Loaded env]
 validateLayout registry layout = case getValidation entries of
   Left errors -> Validation (Left errors)
   Right loadeds -> loadeds <$ for_ (duplicateUniqueKeys loadeds) failure
@@ -79,7 +79,7 @@ validateLayout registry layout = case getValidation entries of
     positions =
       Map.fromList (zip (map laidId laids) [0 :: Int ..])
 
-duplicateUniqueKeys :: [Loaded] -> [Text]
+duplicateUniqueKeys :: [Loaded env] -> [Text]
 duplicateUniqueKeys =
   map problem
     . nubBy (\left right -> (collisionLater left, collisionFirst left) == (collisionLater right, collisionFirst right))
@@ -110,17 +110,17 @@ data Collision = Collision
   }
 
 checkLaid ::
-  BrickRegistry ->
+  BrickRegistry env ->
   Map Text SomeTypeRep ->
   Map Text Int ->
   (Int, Laid) ->
-  Validation (NonEmpty Text) Loaded
+  Validation (NonEmpty Text) (Loaded env)
 checkLaid registry outputReps positions (index, laid) =
   case Map.lookup (laidBrick laid) (registryBricks registry) of
     Nothing ->
       failure
         ("laid " <> laidId laid <> ": unknown brick " <> brickKeyText (laidBrick laid))
-    Just (SomeBrick brick _example _outputRep create) ->
+    Just (SomeBrick brick _example _outputRep capability) ->
       let input = validates $ case fromJSON (laidInputs laid) of
             Error err ->
               Left ("laid " <> laidId laid <> ": invalid inputs: " <> T.pack err)
@@ -148,7 +148,7 @@ checkLaid registry outputReps positions (index, laid) =
                 , loadedBrick = brick
                 , loadedInput = parsedInput
                 , loadedDependencies = checkedBonds
-                , loadedCreateIO = create
+                , loadedCapability = capability
                 }
           )
             <$> checkedInput
