@@ -30,7 +30,6 @@ nodeBrick build =
     { brickKey = BrickKey (entityName @a)
     , brickDescription = "Insert a generated " <> entityName @a
     , brickInputValidation = const valid
-    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \_ _ -> []
     , brickBuild = \capabilities input dependencies ->
         insertEntity capabilities (build dependencies input)
@@ -42,7 +41,6 @@ keyedNodeBrick build =
     { brickKey = BrickKey (entityName @a <> "-keyed")
     , brickDescription = "Insert a " <> entityName @a <> " under an explicit key"
     , brickInputValidation = const valid
-    , brickRuntimeValidation = \_ _ -> valid
     , brickUniqueBy = \_ _ -> []
     , brickBuild = \capabilities Keyed {keyedKey, keyedValue} dependencies ->
         insertKeyedEntity capabilities keyedKey (build dependencies keyedValue)

@@ -132,7 +132,9 @@ Haskell code.
 
 ## Handle execution failures
 
-Runtime validation or a capability can reject a brick even after lint succeeds.
+A brick can reject its inputs at run time even after lint succeeds. Some bricks
+reuse outputs that already exist instead of creating them, so a layout's result
+can depend on the existing state.
 Two entries that point at different ids can still resolve to the same dependency
 output, which breaks a uniqueness constraint that lint could not see; the run
 reports a duplicate unique key and names the earlier entry.

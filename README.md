@@ -32,6 +32,7 @@ to the same module.
 
 ```haskell
 {-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeApplications #-}
@@ -42,6 +43,7 @@ module Example where
 import Control.Monad (unless)
 import Data.Aeson (FromJSON, ToJSON, toJSON)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (find)
 import Data.Text (Text)
 import qualified Data.Text as T
 import GHC.Generics (Generic)
@@ -59,19 +61,22 @@ newtype UserOutput = UserOutput { userEmail :: Text }
 
 instance ToJSON UserOutput
 
-newtype UserCapabilities m = UserCapabilities
-  { createUser :: UserInput -> m (Either Text UserOutput)
+data UserCapabilities m = UserCapabilities
+  { findUser :: UserInput -> m (Maybe UserOutput)
+  , createUser :: UserInput -> m (Either Text UserOutput)
   }
 
 user :: Brick UserInput () Text UserCapabilities UserOutput
 user = Brick
   { brickKey = BrickKey "user"
-  , brickDescription = "Create a user"
+  , brickDescription = "Create a user, or reuse an identical one"
   , brickInputValidation = \input ->
       check (T.isInfixOf "@" (email input)) "Invalid email"
-  , brickRuntimeValidation = \_ () -> valid
   , brickUniqueBy = \input () -> [onInput (email input)]
-  , brickBuild = \capabilities input () -> createUser capabilities input
+  , brickBuild = \capabilities input () ->
+      findUser capabilities input >>= \case
+        Just existing -> pure (Right existing)
+        Nothing -> createUser capabilities input
   }
 
 newtype GreetingInput = GreetingInput { text :: Text }
@@ -96,8 +101,7 @@ greeting :: Brick GreetingInput GreetingDependencies Text GreetingCapabilities T
 greeting = Brick
   { brickKey = BrickKey "greeting"
   , brickDescription = "Greet a user"
-  , brickInputValidation = const valid
-  , brickRuntimeValidation = \input _ -> check (text input /= "") "Empty greeting"
+  , brickInputValidation = \input -> check (text input /= "") "Empty greeting"
   , brickUniqueBy = \_ _ -> []
   , brickBuild = \capabilities input dependencies ->
       createGreeting capabilities input (greetingDependenciesUser dependencies)
@@ -132,7 +136,16 @@ as the greeting's dependency connects the two bricks. The runner supplies the
 actual `UserOutput` when it executes the greeting.
 
 You can extract shared compositions into functions returning `Wall (BrickReference a)`
-and combine them with `do` notation before calling `graphOf`.
+and combine them with `do` notation before calling `graphOf`. To use one entry in
+several places, bind the reference `lay` returns and pass it on:
+
+```haskell
+greetTwice :: BrickReference UserOutput -> Wall ()
+greetTwice someone = do
+  _ <- lay greeting (GreetingInput "Hello") someone
+  _ <- lay greeting (GreetingInput "Welcome back") someone
+  pure ()
+```
 
 ### Supply capabilities and run
 
@@ -145,9 +158,18 @@ registryFor users greetings =
     $ registerBrick user userCapabilities (UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks
   where
-    userCapabilities = UserCapabilities $ \input -> do
-      modifyIORef' users (++ [input])
-      pure (Right (UserOutput (email input)))
+    userCapabilities = UserCapabilities
+      { findUser = \input -> do
+          existing <- readIORef users
+          pure (UserOutput (email input) <$ find (== input) existing)
+      , createUser = \input -> do
+          existing <- readIORef users
+          if any ((== email input) . email) existing
+            then pure (Left "Email taken")
+            else do
+              modifyIORef' users (++ [input])
+              pure (Right (UserOutput (email input)))
+      }
     greetingCapabilities = GreetingCapabilities $ \input output -> do
       let message = text input <> ", " <> userEmail output
       modifyIORef' greetings (++ [message])
@@ -216,46 +238,36 @@ Then `cabal run seed-example` runs the in-memory example and checks its results.
 A test suite can depend on the same packages and call `runExample`, or replace
 its checks with assertions from your test framework.
 
-## Sharing bricks with `ensure`
+## Reusing existing outputs
 
-`lay` always adds a new layout entry. Use `ensure` when independently composed
-fixtures should share an entry, such as two teams needing the same user.
+Within a layout, share things through dependencies. When several bricks need the
+same user, `lay` it once and pass the reference to each of them, as `greetTwice`
+does above. Loading rejects two entries that share a unique key, so a duplicate
+shows up at lint time rather than as a second user.
 
-`ensure` uses `brickUniqueBy` to look up an earlier **ensured** entry within the
-current `graphOf` call. `brickUniqueBy` receives the input and the same
-references you pass to `lay`, and returns a list of unique keys. Each key is an
-independent constraint, and `<>` combines parts into one composite key:
+Reuse in `brickBuild` is for things that already exist outside the layout: state
+left by an earlier run, or data your application created itself. Look for the
+thing first, return its output if it is there, and create it otherwise. The
+`user` brick above does this, so running the same layout twice against the same
+state creates each user once.
 
-```haskell
-user = Brick
-  { ...
-  , brickUniqueBy = \input () -> [onInput (email input), onInput (username input)]
-  }
+The capability decides what counts as "the same", so register a stricter or
+looser `findUser` to change how much reuse you get. Register a second brick only
+if one program needs both behaviors.
 
-course = Brick
-  { ...
-  , brickUniqueBy = \input school -> [onInput (name input) <> onDependency school]
-  }
-```
+Some things to watch for, which wall cannot check:
 
-The first brick has two constraints: two users may not share an email, and
-separately may not share a username. The second has one: a course name is
-unique within a school, so the same name under another school is a different
-course. `onDependency` takes a `BrickReference`; with several dependencies,
-pattern match them as you would for `lay`.
-
-- Matching brick key, unique keys, and JSON inputs reuse the existing reference.
-- Matching keys with different inputs raise an error during layout construction.
-- If some of a brick's keys match an earlier entry and others do not, `ensure`
-  raises an error rather than silently ignoring the difference.
-- `[]` from `brickUniqueBy` makes `ensure` behave like `lay`.
-
-Keys are scoped to the brick. Keys that include a dependency compare which entry
-it refers to, so the reuse check no longer ignores dependencies that are part of
-a key. Entries added with `lay` do not populate this lookup.
-
-This is layout-building reuse. It does not look up existing database rows.
-Your capabilities decide how to handle objects that already exist.
+- Prefer dependencies. Don't rely on `brickBuild` to connect entries in the
+  same layout.
+- Reuse by the brick's identity: look up by the same key as `brickUniqueBy`,
+  including its dependency parts. A course that is unique per school should not
+  reuse a course with the same name from another school.
+- Use the input. A brick that reuses regardless of its input turns every entry
+  into the same output.
+- Be deterministic. Given the same input, dependencies, and existing state, make
+  the same decision, so replays behave predictably.
+- A brick that only reuses and never creates attaches a layout to things that
+  already exist. Replaying that layout somewhere new fails.
 
 ## Layouts as data
 
@@ -306,16 +318,34 @@ JSON read from a file.
 Loading checks brick names, input decoding, unique ids, duplicate unique keys,
 dependency slots, target types, arity, and ordering, and runs each brick's
 `brickInputValidation` on its decoded inputs. It does not invoke capabilities.
-At load time a dependency in a unique key is identified by the id it refers to,
-so two entries with the same input and the same dependency id are a duplicate.
-Different ids can still produce the same dependency output (for example, a
-capability that returns an existing row), which loading cannot see. The runner
-checks again using the actual outputs and fails with a duplicate unique key,
-naming the earlier entry.
-At execution time, `brickInputValidation` runs again, then `brickRuntimeValidation`
-checks the input together with actual dependency outputs before `brickBuild`
-runs. Put checks that depend only on the input in `brickInputValidation`, as
-the example above does.
+See "Unique keys" below for the duplicate check.
+
+At execution time, `brickInputValidation` runs again before `brickBuild`. Put
+checks that depend only on the input in `brickInputValidation`, as the example
+above does. Checks that need dependency outputs belong in `brickBuild`, which
+returns `Left` before doing any work.
+
+### Unique keys
+
+`brickUniqueBy` lists the keys that must be unique among entries of one brick.
+Return `[]` when there is no constraint. The `user` brick above uses
+`[onInput (email input)]`, so two users may not share an email. A course name
+that is unique within a school combines two parts with `<>`:
+
+```haskell
+brickUniqueBy = \input school -> [onInput (name input) <> onDependency school]
+```
+
+Each list element is its own constraint, and `<>` joins parts into one
+composite key.
+
+Two entries with the same key are a duplicate, and the check runs twice:
+
+- **Loading** compares dependencies by the id they refer to, so lint reports a
+  duplicate before anything runs.
+- **The runner** compares the actual outputs, so it also catches different ids
+  that resolve to the same output. It fails with a duplicate unique key naming
+  the earlier entry.
 
 ### Results and failures
 
@@ -338,8 +368,8 @@ determine whether it succeeded.
   errors. Return `Left` from a capability to report a domain failure through wall.
 
 The library returns these values without writing files. Replaying a layout
-executes its capabilities again; use fresh state or implement appropriate reuse
-in those capabilities.
+executes its capabilities again; use fresh state or make `brickBuild` reuse
+existing outputs (see "Reusing existing outputs").
 
 ## Building your own CLI
 

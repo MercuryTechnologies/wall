@@ -29,6 +29,11 @@ keyedTwice = do
   _ <- lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
   lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Medica")) ()
 
+keyedIdentical :: Wall (BrickReference SchoolId)
+keyedIdentical = do
+  _ <- lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
+  lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
+
 twoSchools :: Wall (BrickReference SchoolId)
 twoSchools = do
   _ <- lay (nodeBrick buildSchool) (School "The Archives") ()
@@ -70,6 +75,11 @@ spec = do
     it "fails a keyed brick whose key is taken" $
       runWall keyedTwice $ \backend report -> do
         fmap runErrorBrick (runLogFailure (reportLog report)) `shouldBe` Just (BrickKey "school-keyed")
+        map (schoolName . entityVal) <$> selectRows @School backend `shouldReturn` ["The Arcanum"]
+
+    it "reuses a keyed entity when the same value is laid under the same key" $
+      runWall keyedIdentical $ \backend report -> do
+        runLogFailure (reportLog report) `shouldBe` Nothing
         map (schoolName . entityVal) <$> selectRows @School backend `shouldReturn` ["The Arcanum"]
 
     it "fails a brick that violates a unique constraint" $

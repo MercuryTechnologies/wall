@@ -68,8 +68,8 @@ spec = do
       $ runGenerated
         0
         ( do
-            _ <- nodeKeyed buildSchool (toSqlKey 1) () mempty
-            nodeKeyed buildSchool (toSqlKey 1) () mempty
+            _ <- nodeKeyed buildSchool (toSqlKey 1) () (edit (\school -> school {schoolName = "The Archives"}))
+            nodeKeyed buildSchool (toSqlKey 1) () (edit (\school -> school {schoolName = "The Medica"}))
         )
       $ \backend run -> do
         outcomeOf run `shouldBe` Just (GenerationFailureMaxAttemptsToInsert (typeRep (Proxy @School)))

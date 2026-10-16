@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Breaking: remove `brickRuntimeValidation`. Check dependency outputs in `brickBuild` and return `Left` instead.
+- Breaking: remove `ensure` from `MonadWall`. Bind the reference returned by `lay` and pass it to each brick that needs it.
+
 ## 0.1.0
 
 - Breaking: `brickUniqueBy` now takes input and dependencies and returns a list of unique keys (`\input dependencies -> [...]`).
