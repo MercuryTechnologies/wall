@@ -14,7 +14,6 @@ main :: IO ()
 main = do
   arguments <- getArgs
   case arguments of
-    ("run" : _) -> withCapabilities (wallMain . entityBricks)
     ["generate"] -> withCapabilities (`generateWith` 0)
     ["generate", seed] ->
       maybe
@@ -25,22 +24,15 @@ main = do
       path <- databasePath
       withSqliteCapabilitiesAt path migrateAll $ \backend _ ->
         tableRows backend >>= BLC.putStrLn . encode
-    _ -> wallMain (entityBricks unavailableCapabilities)
+    _ -> wallMain entityBricks withCapabilities
 
-withCapabilities :: (EntityCapabilities IO -> IO ()) -> IO ()
+withCapabilities :: (EntityCapabilities IO -> IO a) -> IO a
 withCapabilities action = do
   path <- databasePath
   withSqliteCapabilitiesAt path migrateAll $ \_ capabilities -> action capabilities
 
 databasePath :: IO T.Text
 databasePath = maybe ":memory:" T.pack <$> lookupEnv "WALL_DB"
-
-unavailableCapabilities :: EntityCapabilities IO
-unavailableCapabilities =
-  EntityCapabilities
-    { insertEntity = \_ -> failWith "insertEntity unavailable without a database connection"
-    , insertKeyedEntity = \_ _ -> failWith "insertKeyedEntity unavailable without a database connection"
-    }
 
 generateWith :: EntityCapabilities IO -> Int -> IO ()
 generateWith capabilities seed = do

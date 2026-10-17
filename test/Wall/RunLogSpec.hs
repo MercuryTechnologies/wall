@@ -26,7 +26,7 @@ spec = do
           (seededAdmin seeded, seededTeam seeded)
       execute candidate = do
         world <- newIORef emptyWorld
-        report <- runLayout (exampleBricks world) (toJSON candidate)
+        report <- runLayout exampleBricks (fixtureCapabilities world) (toJSON candidate)
         pure (world, report)
   describe "runLayout" $ do
     it "outside the wall: a successful run logs every brick with its provenance" $ do
@@ -93,7 +93,7 @@ spec = do
       withFiles $ \layoutFile paths -> do
         BL.writeFile layoutFile (encode layout)
         world <- newIORef emptyWorld
-        succeeded <- runCommand (exampleBricks world) layoutFile paths
+        succeeded <- runCommand exampleBricks (fixtureCapabilities world) layoutFile paths
         succeeded `shouldBe` True
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4
@@ -103,7 +103,7 @@ spec = do
       withFiles $ \layoutFile paths -> do
         BL.writeFile layoutFile (encode echoed)
         world <- newIORef emptyWorld
-        succeeded <- runCommand (exampleBricks world) layoutFile paths
+        succeeded <- runCommand exampleBricks (fixtureCapabilities world) layoutFile paths
         succeeded `shouldBe` False
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4

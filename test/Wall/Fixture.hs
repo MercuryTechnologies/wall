@@ -38,6 +38,8 @@ module Wall.Fixture (
   teamCapabilities,
   postCapabilities,
   bandCapabilities,
+  FixtureCapabilities (..),
+  fixtureCapabilities,
   exampleBricks,
 ) where
 
@@ -367,10 +369,26 @@ seedBandJson =
     , "}"
     ]
 
-exampleBricks :: IORef World -> BrickRegistry
-exampleBricks world =
-  registerBrick band (bandCapabilities world) (BandInput "The Tea Set")
-    . registerBrick post (postCapabilities world) (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
-    . registerBrick team (teamCapabilities world) (TeamInput "Publius Enigma")
-    . registerBrick user (userCapabilities world) (UserInput "Syd Barrett" "syd@pinkfloyd.test")
+data FixtureCapabilities m = FixtureCapabilities
+  { fixtureUsers :: UserCapabilities m
+  , fixtureTeams :: TeamCapabilities m
+  , fixturePosts :: PostCapabilities m
+  , fixtureBands :: BandCapabilities m
+  }
+
+fixtureCapabilities :: IORef World -> FixtureCapabilities IO
+fixtureCapabilities world =
+  FixtureCapabilities
+    { fixtureUsers = userCapabilities world
+    , fixtureTeams = teamCapabilities world
+    , fixturePosts = postCapabilities world
+    , fixtureBands = bandCapabilities world
+    }
+
+exampleBricks :: BrickRegistry FixtureCapabilities
+exampleBricks =
+  registerBrick band fixtureBands (BandInput "The Tea Set")
+    . registerBrick post fixturePosts (PostInput "Comfortably Numb" "Hello, is there anybody in there?")
+    . registerBrick team fixtureTeams (TeamInput "Publius Enigma")
+    . registerBrick user fixtureUsers (UserInput "Syd Barrett" "syd@pinkfloyd.test")
     $ emptyBricks

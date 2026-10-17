@@ -18,9 +18,8 @@ spec = describe "the pitch" $ do
       case roundtrip (graphulaLayout run) of
         Left problem -> expectationFailure problem
         Right fixtures -> do
-          withSqliteCapabilities migrateAll $ \_ capabilities ->
-            either show (const "ok") (loadLayout (entityBricks capabilities) (toJSON fixtures))
-              `shouldBe` "ok"
+          either show (const "ok") (loadLayout entityBricks (toJSON fixtures))
+            `shouldBe` "ok"
           replay fixtures $ \replayed report -> do
             runLogFailure (reportLog report) `shouldBe` Nothing
             tableRows replayed `shouldReturn` original

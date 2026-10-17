@@ -174,12 +174,12 @@ buildEnrollment EnrollmentDependencies {enrollmentDependenciesStudent, enrollmen
     , enrollmentCourseId = enrollmentDependenciesCourse
     }
 
-entityBricks :: EntityCapabilities IO -> BrickRegistry
-entityBricks capabilities =
-  registerNode buildEnrollment capabilities
-    . registerNode buildStudent capabilities
-    . registerNode buildCourse capabilities
-    . registerNode buildTeacher capabilities
-    . registerKeyedNode buildSchool capabilities
-    . registerNode buildSchool capabilities
+entityBricks :: BrickRegistry EntityCapabilities
+entityBricks =
+  registerNode buildEnrollment
+    . registerNode buildStudent
+    . registerNode buildCourse
+    . registerNode buildTeacher
+    . registerKeyedNode buildSchool
+    . registerNode buildSchool
     $ emptyBricks

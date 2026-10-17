@@ -1,7 +1,6 @@
 module Wall.LoadSpec (spec) where
 
 import Data.Aeson (eitherDecode, object, toJSON, (.=))
-import Data.IORef (newIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -14,8 +13,8 @@ import Wall.Fixture.Billing (collidingBricks)
 
 spec :: Spec
 spec = do
-  registry <- runIO (exampleBricks <$> newIORef emptyWorld)
-  let layout = graphOf "the-wall" seedPost
+  let registry = exampleBricks
+      layout = graphOf "the-wall" seedPost
       hasError needle = any (T.isInfixOf needle)
       rebondLaid identifier update =
         map

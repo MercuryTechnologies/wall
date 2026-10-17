@@ -57,12 +57,12 @@ runPathsFor file logPath prefixPath =
     , runPathsPrefix = fromMaybe (file <> ".prefix.wall.json") prefixPath
     }
 
-runCommand :: BrickRegistry -> FilePath -> RunPaths -> IO Bool
-runCommand registry file RunPaths {runPathsLog, runPathsPrefix} = do
+runCommand :: BrickRegistry env -> env IO -> FilePath -> RunPaths -> IO Bool
+runCommand registry environment file RunPaths {runPathsLog, runPathsPrefix} = do
   outcome <- runExceptT $ do
     raw <- liftIO (BL.readFile file)
     value <- except (first (\err -> T.pack ("invalid layout: " ++ err) :| []) (eitherDecode raw))
-    RunReport {reportLog, reportPrefix} <- ExceptT (runLayout registry value)
+    RunReport {reportLog, reportPrefix} <- ExceptT (runLayout registry environment value)
     liftIO (BL.writeFile runPathsLog (encode reportLog))
     for_ (runLogFailure reportLog) $ \failure -> do
       liftIO (for_ reportPrefix (BL.writeFile runPathsPrefix . encode))
@@ -71,8 +71,8 @@ runCommand registry file RunPaths {runPathsLog, runPathsPrefix} = do
     Left errors -> for_ errors (TIO.hPutStrLn stderr) >> pure False
     Right () -> putStrLn "ok" >> pure True
 
-wallMain :: BrickRegistry -> IO ()
-wallMain registry = execParser commandInfo >>= run
+wallMain :: BrickRegistry env -> (forall a. (env IO -> IO a) -> IO a) -> IO ()
+wallMain registry withEnvironment = execParser commandInfo >>= run
   where
     commandInfo =
       info
@@ -109,7 +109,9 @@ wallMain registry = execParser commandInfo >>= run
           Error err -> printError ("invalid layout: " ++ err)
           Success layout -> TIO.putStr (renderMermaid layout)
       CommandRun file logPath prefixPath -> do
-        succeeded <- runCommand registry file (runPathsFor file logPath prefixPath)
+        succeeded <-
+          withEnvironment $ \environment ->
+            runCommand registry environment file (runPathsFor file logPath prefixPath)
         unless succeeded exitFailure
     printError message = do
       hPutStrLn stderr message
