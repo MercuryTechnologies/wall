@@ -6,19 +6,21 @@
 
 wall is a Haskell library for describing how the things your system needs
 (users, teams, posts, ...) get created, and in what order. Use it to build
-fixtures in a test, seed an application, or expose your own layout-running CLI.
+fixtures in a test, seed an application, or expose your own plan-running CLI.
 
 - A **brick** describes how to create one kind of thing from inputs and the
   outputs of other bricks.
 - **Capabilities** supply the effects: database writes, API calls, or updates
   to an `IORef` in a test. You can use the same bricks with different capabilities.
-  They are supplied when a layout runs, not when bricks are registered.
-- A **layout** describes which bricks to create, their inputs, and their
-  dependencies. Build one in Haskell or supply it as JSON.
+  They are supplied when a plan runs, not when bricks are registered.
+- A **plan** is plain data describing which bricks to create, their inputs, and
+  their dependencies. Supply one as JSON, or build one in Haskell.
+- A **layout** is a plan built in Haskell plus a description of which brick
+  outputs to hand back to your code after the run.
 - A **registry** connects brick names to their definitions and to the part of your
-  capabilities record each brick uses. The runner uses it to load and execute a layout.
+  capabilities record each brick uses. The runner uses it to load and execute a plan.
 
-Building a layout does not execute it. You choose when to run it and which
+Building a layout or plan does not execute it. You choose when to run it and which
 capabilities to give it. `wallMain` optionally exposes a registry as a CLI.
 
 ## Using the library
@@ -91,7 +93,7 @@ data GreetingDependencies = GreetingDependencies
   }
 
 -- See the FAQ below if you don't want to use template haskell.
--- This enables us to write 'Layout's in regular `do` syntax.
+-- This enables us to write layouts in regular `do` syntax.
 $(deriveDependencies ''GreetingDependencies)
 
 newtype GreetingCapabilities m = GreetingCapabilities
@@ -126,18 +128,24 @@ the reference. List-valued dependency fields take a list of references.
 Continue `app/Example.hs` with:
 
 ```haskell
-helloLayout :: Layout
-helloLayout = graphOf "hello" $ do
+helloLayout :: Layout UserOutput
+helloLayout = layoutOf "hello" $ do
   syd <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") () -- no dependencies
-  lay greeting (GreetingInput "Hello") syd
+  _ <- lay greeting (GreetingInput "Hello") syd
+  pure (output syd)
 ```
 
 `lay` returns a typed `BrickReference`, not the created user. Passing that reference
 as the greeting's dependency connects the two bricks. The runner supplies the
 actual `UserOutput` when it executes the greeting.
 
+The block ends with an `Outputs` value saying what to hand back after the run.
+`output syd` returns the created user's `UserOutput`; `noOutput` returns `()`.
+Combine several with ordinary applicative code, such as
+`(,) <$> output syd <*> output other`. The plan inside is `layoutPlan helloLayout`.
+
 You can extract shared compositions into functions returning `Wall (BrickReference a)`
-and combine them with `do` notation before calling `graphOf`. To use one entry in
+and combine them with `do` notation before calling `layoutOf`. To use one entry in
 several places, bind the reference `lay` returns and pass it on:
 
 ```haskell
@@ -189,18 +197,20 @@ runExample :: IO ()
 runExample = do
   users <- newIORef []
   greetings <- newIORef []
-  result <- runLayout registry (capabilitiesFor users greetings) (toJSON helloLayout)
+  result <- runLayout registry (capabilitiesFor users greetings) helloLayout
   case result of
-    Left errors -> fail (show errors)
-    Right report -> case runLogFailure (reportLog report) of
-      Just failure -> fail (T.unpack (describeRunError failure))
-      Nothing -> do
-        actualUsers <- readIORef users
-        actualGreetings <- readIORef greetings
-        unless (actualUsers == [UserInput "Syd Barrett" "syd@pinkfloyd.test"])
-          (fail "Unexpected users")
-        unless (actualGreetings == ["Hello, syd@pinkfloyd.test"])
-          (fail "Unexpected greetings")
+    Left (RunBricksFailed report) ->
+      fail (maybe "run failed" (T.unpack . describeRunError) (runLogFailure (reportLog report)))
+    Left failure -> fail (show failure)
+    Right (created, _report) -> do
+      actualUsers <- readIORef users
+      actualGreetings <- readIORef greetings
+      unless (userEmail created == "syd@pinkfloyd.test")
+        (fail "Unexpected created user")
+      unless (actualUsers == [UserInput "Syd Barrett" "syd@pinkfloyd.test"])
+        (fail "Unexpected users")
+      unless (actualGreetings == ["Hello, syd@pinkfloyd.test"])
+        (fail "Unexpected greetings")
 ```
 
 `registerBrick` takes a brick, a function that picks that brick's capabilities
@@ -209,7 +219,7 @@ for its catalog entry. That example is documentation for callers, not a default
 input or an instruction to create anything. Brick keys must be unique in a registry.
 
 The registry holds no capability values, so you can build it, print its catalog,
-or lint a layout without a database connection or any other resource. Capabilities
+or lint a plan without a database connection or any other resource. Capabilities
 are supplied to `runLayout` when you run. The `IORef`s belong to the caller, so a
 test can allocate fresh state, run a layout, and assert on the results. For a
 database-backed run, build the record from your database connection instead.
@@ -292,15 +302,15 @@ its checks with assertions from your test framework.
 
 ## Reusing existing outputs
 
-Within a layout, share things through dependencies. When several bricks need the
+Within a plan, share things through dependencies. When several bricks need the
 same user, `lay` it once and pass the reference to each of them, as `greetTwice`
 does above. Loading rejects two entries that share a unique key, so a duplicate
 shows up at lint time rather than as a second user.
 
-Reuse in `brickBuild` is for things that already exist outside the layout: state
+Reuse in `brickBuild` is for things that already exist outside the plan: state
 left by an earlier run, or data your application created itself. Look for the
 thing first, return its output if it is there, and create it otherwise. The
-`user` brick above does this, so running the same layout twice against the same
+`user` brick above does this, so running the same plan twice against the same
 state creates each user once.
 
 The capability decides what counts as "the same", so register a stricter or
@@ -310,7 +320,7 @@ if one program needs both behaviors.
 Some things to watch for, which wall cannot check:
 
 - Prefer dependencies. Don't rely on `brickBuild` to connect entries in the
-  same layout.
+  same plan.
 - Reuse by the brick's identity: look up by the same key as `brickUniqueBy`,
   including its dependency parts. A course that is unique per school should not
   reuse a course with the same name from another school.
@@ -318,17 +328,18 @@ Some things to watch for, which wall cannot check:
   into the same output.
 - Be deterministic. Given the same input, dependencies, and existing state, make
   the same decision, so replays behave predictably.
-- A brick that only reuses and never creates attaches a layout to things that
-  already exist. Replaying that layout somewhere new fails.
+- A brick that only reuses and never creates attaches a plan to things that
+  already exist. Replaying that plan somewhere new fails.
 
-## Layouts as data
+## Plans as data
 
-The `helloLayout` above encodes to this JSON. `graphOf` assigns ids in order:
+The plan of `helloLayout` above encodes to this JSON. `layoutOf` assigns ids in order:
 `b0`, `b1`, and so on.
 
 ```json
 {
   "name": "hello",
+  "roots": ["b0"],
   "laid": [
     {
       "id": "b0",
@@ -346,28 +357,34 @@ The `helloLayout` above encodes to this JSON. `graphOf` assigns ids in order:
 }
 ```
 
-Save it as `hello.wall.json` to use it with a CLI. Hand-written layouts may
+Save it as `hello.wall.json` to use it with a CLI. Hand-written plans may
 use descriptive ids such as `syd` and `hi`, provided references match. A single
 dependency is an id; a list-valued dependency is an array of ids.
 
 Entries must appear after their dependencies. Loading checks this order rather
-than sorting the layout for you.
+than sorting the plan for you.
+
+`roots` lists the ids whose outputs a caller wants back. It is optional when
+reading and defaults to `[]`. In a Haskell layout the roots come from the
+`Outputs`. For a plan that never went through `lay`, name the ids you want with
+`root @OutputType "id"` and pass the plan to `runPlan`.
 
 ### Loading, validation, and execution
 
-The library exposes two execution paths:
+The library exposes these execution paths:
 
 | API | Purpose |
 | --- | --- |
-| `loadLayout registry value` | Validate JSON against a registry without running capabilities; return load errors or `[Loaded env]`. |
+| `loadPlan registry plan` | Validate a `Plan` against a registry without running capabilities; return load errors or `[Loaded env]`. |
 | `runLoaded environment loaded` | Execute loaded entries; return a `RunOutcome` with successful records and an optional failure. |
-| `runLayout registry environment value` | Load and execute in one call; return load errors or a `RunReport`. |
+| `runPlan registry environment plan outputs` | Load, check the outputs, and execute in one call; return a `RunFailure` or the typed value with a `RunReport`. |
+| `runLayout registry environment layout` | `runPlan` for a `Layout t` built in Haskell. |
 
-Both execution paths use the same runner. `runLayout` accepts an Aeson
-`Value`, so use `toJSON` for a Haskell layout or Aeson's `eitherDecode` for
-JSON read from a file.
+All execution paths use the same runner. Decode JSON read from a file into a
+`Plan` with Aeson's `eitherDecode`. To run a plan only for its effects, use
+`runPlan registry environment plan noOutput`.
 
-Loading checks brick names, input decoding, unique ids, duplicate unique keys,
+Loading checks brick names, input decoding, unique ids, roots, duplicate unique keys,
 dependency slots, target types, arity, and ordering, and runs each brick's
 `brickInputValidation` on its decoded inputs. It does not invoke capabilities.
 See "Unique keys" below for the duplicate check.
@@ -401,9 +418,14 @@ Two entries with the same key are a duplicate, and the check runs twice:
 
 ### Results and failures
 
-`Left` from `runLayout` means loading failed and no bricks ran. `Right report`
-means execution was attempted; inspect `runLogFailure (reportLog report)` to
-determine whether it succeeded.
+`runPlan` and `runLayout` return `Either RunFailure (t, RunReport)`:
+
+- `RunLoadFailed` means the plan did not load and no bricks ran.
+- `RunOutputsMismatch` means a root names an unknown id or a brick that produces a
+  different type than the `Outputs` expects. It is reported before any brick runs.
+- `RunBricksFailed report` means execution was attempted and a brick failed;
+  inspect `runLogFailure (reportLog report)`.
+- `Right (value, report)` is a successful run, with the values you asked for.
 
 - A run log records each successful brick's id, key, input, and output, plus an
   optional failure. Wall relays a brick error's `ToJSON` encoding verbatim, so
@@ -412,14 +434,14 @@ determine whether it succeeded.
   `[]` and identifies nothing.
 - Execution stops at the first reported failure. Earlier effects are not rolled
   back, and a failing capability may itself have performed effects.
-- On execution failure, `reportPrefix` contains a layout of the successful
+- On execution failure, `reportPartial` contains a plan of the successful
   entries. It is not a checkpoint that skips work when replayed.
 - With `runLoaded`, inspect `runFailure` and `runRecords`; `runCommitted` provides
   successful outputs keyed by brick id.
 - Exceptions thrown by capabilities propagate rather than becoming recorded brick
   errors. Return `Left` from a capability to report a domain failure through wall.
 
-The library returns these values without writing files. Replaying a layout
+The library returns these values without writing files. Replaying a plan
 executes its capabilities again; use fresh state or make `brickBuild` reuse
 existing outputs (see "Reusing existing outputs").
 
@@ -475,18 +497,19 @@ Pass these subcommands to your executable (`cabal run seed-cli --` above):
 | Command | What it does |
 | --- | --- |
 | `catalog` | Print the registered bricks, input examples, module-qualified dependency and output types, and unique keys as JSON. |
-| `lint LAYOUT` | Load and validate a layout against this registry. |
-| `run LAYOUT` | Execute it and write `LAYOUT.runlog.json`. |
-| `mermaid LAYOUT` | Print a dependency flowchart. |
-| `template LAYOUT` | Print an input template. |
-| `splice LAYOUT FILL` | Apply a fill file and print the resulting layout. |
-| `graph LAYOUT` | Print the JSON in compact form. |
+| `lint PLAN` | Load and validate a plan against this registry. |
+| `run PLAN` | Execute it and write `NAME.runlog.json`. |
+| `mermaid PLAN` | Print a dependency flowchart. |
+| `template PLAN` | Print an input template. |
+| `splice PLAN FILL` | Apply a fill file and print the resulting plan. |
+| `graph PLAN` | Print the JSON in compact form. |
 | `skill` | Print where to fetch the LLM skill. |
 
-On a reported execution failure, `run` also writes
-`LAYOUT.prefix.wall.json` and exits unsuccessfully. Load failures produce
-neither a new log nor a prefix. Override destinations with `--log FILE` and
-`--prefix FILE` on `run`.
+`NAME` is the plan's file name without `.wall.json`, so `hello.wall.json`
+writes `hello.runlog.json`. On a reported execution failure, `run` also writes
+`hello.partial.wall.json`, holding the bricks that were built, and exits
+unsuccessfully. Load failures produce neither a new log nor a partial plan.
+Override destinations with `--log FILE` and `--partial FILE` on `run`.
 
 ### More than one executable
 
@@ -496,7 +519,7 @@ those programs; there is no single global wall catalog.
 
 Document each executable's purpose and invocation (`cabal run NAME --`,
 `nix run .#NAME --`, or an installed binary). Call its `catalog` command to
-discover the bricks it actually supports. A layout can be shared between
+discover the bricks it actually supports. A plan can be shared between
 programs only when their registered bricks have compatible keys, inputs, and
 dependency types; the effects depend on the selected capabilities.
 
@@ -507,7 +530,7 @@ This repository exposes two CLI programs:
 | Program | Purpose | Inspect its catalog |
 | --- | --- | --- |
 | `wall` | In-memory demo with `user`, `team`, `post`, and `band` bricks. | `nix run .#wall -- catalog` |
-| `wall-graphula` | Generate entity graphs and replay layouts against SQLite. | `nix run .#wall-graphula -- catalog` |
+| `wall-graphula` | Generate entity graphs and replay plans against SQLite. | `nix run .#wall-graphula -- catalog` |
 
 From a checkout, you can also use `cabal run wall --` or
 `cabal run wall-graphula --`. The default flake package is the in-memory demo:
@@ -530,7 +553,7 @@ generate inputs with `Arbitrary`, constrain or override them, insert entities,
 and connect their dependencies. Those choices belong to the layer above wall;
 the bricks and capabilities provide the underlying building blocks.
 
-The interesting addition is that a generated fixture becomes a layout. The
+The interesting addition is that a generated fixture becomes a plan. The
 successful creations are recorded as concrete inputs and dependencies, so you
 can inspect the result, check it into version control, edit it, or replay it
 against a fresh database without rerunning the random generator. A fixture
@@ -548,7 +571,7 @@ For library usage with larger fixtures, see
 You define the building blocks; an LLM can invent new ways to compose them.
 It is not limited to scenarios already written in Haskell. By reading
 the catalog's brick descriptions, input examples, and dependency types, it can
-construct a new layout and supply realistic inputs from a natural-language
+construct a new plan and supply realistic inputs from a natural-language
 description, without adding application code.
 
 For example, with the demo bricks you could ask:
@@ -560,19 +583,19 @@ For example, with the demo bricks you could ask:
 The catalog provides the vocabulary of users, teams, and posts. The LLM chooses
 how many to create, how to connect them, and what names, email addresses, titles,
 and bodies fit the scenario. That particular composition need not exist anywhere
-in your source code: the layout is the new scenario.
+in your source code: the plan is the new scenario.
 
 This lets you use the same bricks for hand-written tests, generated fixtures,
 and bespoke datasets described in conversation. The resulting JSON can be
 reviewed, adjusted, saved, and replayed through the same capabilities as any
-other layout. The bricks define the available operations and validation;
+other plan. The bricks define the available operations and validation;
 the LLM supplies the composition and inputs.
 
 Expose your bricks through a CLI built with `wallMain`, then give the LLM the
 program's invocation and purpose. If your repository exposes several programs,
 identify their catalogs separately so it can choose the appropriate one.
 
-The workflow is to inspect that program's `catalog`, compose a layout, lint
+The workflow is to inspect that program's `catalog`, compose a plan, lint
 it, and run it with the same program. Its `skill` command points to
 [`docs/SKILL.md`](docs/SKILL.md).
 
@@ -644,7 +667,7 @@ instance HasDependencies BandDependencies where
 
 The slot names, arities and types must agree across the four members, and
 the compiler does not check that. A mismatch shows up when you lint or run the
-layout. Deriving them avoids that, and it is the reason to prefer
+plan. Deriving them avoids that, and it is the reason to prefer
 `deriveDependencies` when you can. Writing the instance by hand also lets you
 use slot names that are not a prefix-stripped field name, or a dependency type
 that is not a record.

@@ -11,10 +11,10 @@ import Wall.Fixture
 
 spec :: Spec
 spec = do
-  describe "graphOf" $ do
+  describe "layoutOf" $ do
     it "records bricks in lay order with bonded dependencies" $ do
-      let layout = graphOf "the-wall" seedPost
-      layoutLaid layout
+      let layout = planOf "the-wall" seedPost
+      planLaid layout
         `shouldBe` [ Laid
                        "b0"
                        (brickKey user)
@@ -42,9 +42,9 @@ spec = do
                    ]
 
     it "set the controls: forM unrolls into flat laid bricks and a list slot bonds them all as a course" $ do
-      let layout = graphOf "set-the-controls" seedBand
-      map laidId (layoutLaid layout) `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
-      map laidDependencies (drop 5 (layoutLaid layout))
+      let layout = planOf "set-the-controls" seedBand
+      map laidId (planLaid layout) `shouldBe` ["b0", "b1", "b2", "b3", "b4", "b5"]
+      map laidDependencies (drop 5 (planLaid layout))
         `shouldBe` [ Map.fromList
                        [ ("manager", Single "b0")
                        , ("members", Course ["b1", "b2", "b3", "b4"])
@@ -52,8 +52,8 @@ spec = do
                    ]
 
     it "a course bond is a JSON array" $ do
-      let layout = graphOf "set-the-controls" seedBand
-      map toJSON (drop 5 (layoutLaid layout))
+      let layout = planOf "set-the-controls" seedBand
+      map toJSON (drop 5 (planLaid layout))
         `shouldBe` [ object
                        [ "id" .= ("b5" :: Text)
                        , "brick" .= ("band" :: Text)

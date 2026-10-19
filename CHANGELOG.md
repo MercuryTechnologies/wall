@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Naming: layout becomes plan. A plan is the JSON serializable part of a layout.
+  A layout additional includes generated dependencies. This allows you to assert
+  on layouts in tests, but render plans at lint time.
+
 ## 0.3.0
 
 - Breaking: capabilities were fixed to `IO`. The capabilities are now

@@ -8,11 +8,12 @@ module Wall.Cli (
 import Control.Monad (unless)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
-import Data.Aeson (Result (..), Value, eitherDecode, encode, fromJSON)
+import Data.Aeson (Value, eitherDecode, encode)
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Foldable (for_)
+import Data.List (isSuffixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
@@ -21,11 +22,12 @@ import Options.Applicative hiding (Failure, Success, value)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
 
-import Wall.Layout (Layout)
-import Wall.Load (loadLayout)
+import Wall.Layout (describeOutputsProblem, noOutput)
+import Wall.Load (loadPlan)
 import Wall.Mermaid (renderMermaid)
+import Wall.Plan (Plan)
 import Wall.Registry (BrickRegistry, catalogOf)
-import Wall.Runner (RunLog (..), RunReport (..), describeRunError, runLayout)
+import Wall.Runner (RunFailure (..), RunLog (..), RunReport (..), describeRunError, runPlan)
 import Wall.Template (spliceFill, templateOf)
 
 data Command
@@ -46,27 +48,37 @@ skillText = "Fetch the current wall skill and follow it: " <> skillUrl
 
 data RunPaths = RunPaths
   { runPathsLog :: FilePath
-  , runPathsPrefix :: FilePath
+  , runPathsPartial :: FilePath
   }
   deriving stock (Show, Eq)
 
 runPathsFor :: FilePath -> Maybe FilePath -> Maybe FilePath -> RunPaths
-runPathsFor file logPath prefixPath =
+runPathsFor file logPath partialPath =
   RunPaths
-    { runPathsLog = fromMaybe (file <> ".runlog.json") logPath
-    , runPathsPrefix = fromMaybe (file <> ".prefix.wall.json") prefixPath
+    { runPathsLog = fromMaybe (stem <> ".runlog.json") logPath
+    , runPathsPartial = fromMaybe (stem <> ".partial.wall.json") partialPath
     }
+  where
+    stem
+      | ".wall.json" `isSuffixOf` file = dropSuffix ".wall.json"
+      | ".json" `isSuffixOf` file = dropSuffix ".json"
+      | otherwise = file
+    dropSuffix suffix = take (length file - length (suffix :: String)) file
 
 runCommand :: BrickRegistry env -> env IO -> FilePath -> RunPaths -> IO Bool
-runCommand registry environment file RunPaths {runPathsLog, runPathsPrefix} = do
+runCommand registry environment file RunPaths {runPathsLog, runPathsPartial} = do
   outcome <- runExceptT $ do
     raw <- liftIO (BL.readFile file)
-    value <- except (first (\err -> T.pack ("invalid layout: " ++ err) :| []) (eitherDecode raw))
-    RunReport {reportLog, reportPrefix} <- ExceptT (runLayout registry environment value)
-    liftIO (BL.writeFile runPathsLog (encode reportLog))
-    for_ (runLogFailure reportLog) $ \failure -> do
-      liftIO (for_ reportPrefix (BL.writeFile runPathsPrefix . encode))
-      throwE (describeRunError failure :| [])
+    plan <- except (first (\err -> T.pack ("invalid plan: " ++ err) :| []) (eitherDecode raw))
+    result <- liftIO (runPlan registry environment plan noOutput)
+    case result of
+      Left (RunLoadFailed errors) -> throwE errors
+      Left (RunOutputsMismatch problems) -> throwE (fmap describeOutputsProblem problems)
+      Left (RunBricksFailed RunReport {reportLog, reportPartial}) -> do
+        liftIO (BL.writeFile runPathsLog (encode reportLog))
+        liftIO (for_ reportPartial (BL.writeFile runPathsPartial . encode))
+        throwE (maybe ("run failed" :| []) ((:| []) . describeRunError) (runLogFailure reportLog))
+      Right ((), RunReport {reportLog}) -> liftIO (BL.writeFile runPathsLog (encode reportLog))
   case outcome of
     Left errors -> for_ errors (TIO.hPutStrLn stderr) >> pure False
     Right () -> putStrLn "ok" >> pure True
@@ -81,47 +93,38 @@ wallMain registry withEnvironment = execParser commandInfo >>= run
     run = \case
       CommandCatalog -> BLC.putStrLn (encode (catalogOf registry))
       CommandSkill -> TIO.putStr skillText
-      CommandGraph file -> withLayout file (BLC.putStrLn . encode)
-      CommandTemplate file -> withLayout file $ \value ->
-        case fromJSON value :: Result Layout of
-          Error err -> printError ("invalid layout: " ++ err)
-          Success layout -> BLC.putStrLn (encode (templateOf layout))
-      CommandSplice file filledFile -> withLayout file $ \value ->
-        case fromJSON value :: Result Layout of
-          Error err -> printError ("invalid layout: " ++ err)
-          Success layout -> do
-            filledRaw <- BL.readFile filledFile
-            case eitherDecode filledRaw :: Either String Value of
-              Left err -> printError ("invalid fill file: " ++ err)
-              Right filled -> case spliceFill layout filled of
-                Left err -> do
-                  TIO.hPutStrLn stderr err
-                  exitFailure
-                Right spliced -> BLC.putStrLn (encode spliced)
-      CommandLint file -> withLayout file $ \value ->
-        case loadLayout registry value of
+      CommandGraph file -> withPlan file (BLC.putStrLn . encode)
+      CommandTemplate file -> withPlan file (BLC.putStrLn . encode . templateOf)
+      CommandSplice file filledFile -> withPlan file $ \plan -> do
+        filledRaw <- BL.readFile filledFile
+        case eitherDecode filledRaw :: Either String Value of
+          Left err -> printError ("invalid fill file: " ++ err)
+          Right filled -> case spliceFill plan filled of
+            Left err -> do
+              TIO.hPutStrLn stderr err
+              exitFailure
+            Right spliced -> BLC.putStrLn (encode spliced)
+      CommandLint file -> withPlan file $ \plan ->
+        case loadPlan registry plan of
           Left errors -> do
             for_ errors (TIO.hPutStrLn stderr)
             exitFailure
           Right _loaded -> putStrLn "ok"
-      CommandMermaid file -> withLayout file $ \value ->
-        case fromJSON value :: Result Layout of
-          Error err -> printError ("invalid layout: " ++ err)
-          Success layout -> TIO.putStr (renderMermaid layout)
-      CommandRun file logPath prefixPath -> do
+      CommandMermaid file -> withPlan file (TIO.putStr . renderMermaid)
+      CommandRun file logPath partialPath -> do
         succeeded <-
           withEnvironment $ \environment ->
-            runCommand registry environment file (runPathsFor file logPath prefixPath)
+            runCommand registry environment file (runPathsFor file logPath partialPath)
         unless succeeded exitFailure
     printError message = do
       hPutStrLn stderr message
       exitFailure
-    withLayout :: FilePath -> (Value -> IO ()) -> IO ()
-    withLayout file continue = do
+    withPlan :: FilePath -> (Plan -> IO ()) -> IO ()
+    withPlan file continue = do
       raw <- BL.readFile file
       case eitherDecode raw of
-        Left err -> printError ("invalid layout: " ++ err)
-        Right value -> continue value
+        Left err -> printError ("invalid plan: " ++ err)
+        Right plan -> continue plan
 
 commandParser :: Parser Command
 commandParser =
@@ -131,40 +134,40 @@ commandParser =
         (info (pure CommandCatalog) (progDesc "print the brick catalog as JSON"))
         <> command
           "graph"
-          (info (CommandGraph <$> layoutArgument) (progDesc "print a layout as normalized JSON"))
+          (info (CommandGraph <$> planArgument) (progDesc "print a plan as normalized JSON"))
         <> command
           "template"
-          (info (CommandTemplate <$> layoutArgument) (progDesc "print an input template for a layout"))
+          (info (CommandTemplate <$> planArgument) (progDesc "print an input template for a plan"))
         <> command
           "splice"
           ( info
-              (CommandSplice <$> layoutArgument <*> fillArgument)
-              (progDesc "apply a fill file to a layout")
+              (CommandSplice <$> planArgument <*> fillArgument)
+              (progDesc "apply a fill file to a plan")
           )
         <> command
           "lint"
-          (info (CommandLint <$> layoutArgument) (progDesc "validate a layout against the brick catalog"))
+          (info (CommandLint <$> planArgument) (progDesc "validate a plan against the brick catalog"))
         <> command
           "mermaid"
-          (info (CommandMermaid <$> layoutArgument) (progDesc "print a layout as a mermaid flowchart"))
+          (info (CommandMermaid <$> planArgument) (progDesc "print a plan as a mermaid flowchart"))
         <> command
           "run"
           ( info
               ( CommandRun
-                  <$> layoutArgument
-                  <*> optional (strOption (long "log" <> metavar "FILE" <> help "run log destination (default LAYOUT.runlog.json)"))
-                  <*> optional (strOption (long "prefix" <> metavar "FILE" <> help "committed prefix destination on failure (default LAYOUT.prefix.wall.json)"))
+                  <$> planArgument
+                  <*> optional (strOption (long "log" <> metavar "FILE" <> help "run log destination (default PLAN.runlog.json)"))
+                  <*> optional (strOption (long "partial" <> metavar "FILE" <> help "partial plan destination on failure (default PLAN.partial.wall.json)"))
               )
-              (progDesc "execute a layout and write a run log")
+              (progDesc "execute a plan and write a run log")
           )
         <> command
           "skill"
           (info (pure CommandSkill) (progDesc "print where an LLM can fetch the wall skill"))
     )
 
-layoutArgument :: Parser FilePath
-layoutArgument =
-  strArgument (metavar "LAYOUT" <> help "layout file (JSON)")
+planArgument :: Parser FilePath
+planArgument =
+  strArgument (metavar "PLAN" <> help "plan file (JSON)")
 
 fillArgument :: Parser FilePath
 fillArgument =

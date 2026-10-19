@@ -6,6 +6,7 @@ module Wall.Graphula.Monad (
   runGraphulaT,
   Placed (..),
   placedKey,
+  placedOutput,
   node,
   nodeKeyed,
 ) where
@@ -16,6 +17,7 @@ import Control.Monad.Trans.Except (ExceptT, runExceptT, throwE)
 import Control.Monad.Trans.Reader (ReaderT, ask, runReaderT)
 import Control.Monad.Trans.State.Strict (StateT, get, gets, put, runStateT)
 import Data.Aeson (ToJSON (..), Value)
+import Data.Bifunctor (first)
 import Data.Dynamic (Dynamic, fromDynamic, toDyn)
 import Data.Foldable (asum)
 import Data.Map.Strict (Map)
@@ -52,12 +54,12 @@ graphulaConfig name seed =
     , graphulaIdempotent = False
     }
 
-data GraphulaRun a = GraphulaRun
-  { graphulaOutcome :: Either GenerationFailure a
-  , graphulaLayout :: Layout
+data GraphulaRun t = GraphulaRun
+  { graphulaOutcome :: Either GenerationFailure t
+  , graphulaPlan :: Plan
+  , graphulaLayout :: Maybe (Layout t)
   , graphulaLog :: RunLog
   }
-  deriving stock (Show, Eq)
 
 data Placed a = Placed
   { placedReference :: BrickReference (Key a)
@@ -66,6 +68,9 @@ data Placed a = Placed
 
 placedKey :: (PersistEntity a) => Placed a -> Key a
 placedKey = entityKey . placedEntity
+
+placedOutput :: (SqlEntity a) => Placed a -> Outputs (Key a)
+placedOutput = output . placedReference
 
 data GraphulaEnvironment m = GraphulaEnvironment
   { environmentConfig :: GraphulaConfig
@@ -89,10 +94,10 @@ runGraphulaT ::
   (Monad m) =>
   GraphulaConfig ->
   EntityCapabilities m ->
-  GraphulaT m a ->
-  m (GraphulaRun a)
+  GraphulaT m (Outputs t) ->
+  m (GraphulaRun t)
 runGraphulaT config capabilities (GraphulaT action) = do
-  (outcome, final) <-
+  (generated, final) <-
     runStateT
       (runExceptT (runReaderT action (GraphulaEnvironment config capabilities)))
       GraphulaState
@@ -103,21 +108,29 @@ runGraphulaT config capabilities (GraphulaT action) = do
         , stateRecords = []
         , stateSeen = Map.empty
         }
+  let found = Map.mapKeys BrickId (stateOutputs final)
+      outcome = generated >>= first GenerationFailureOutputs . readOutputs' found
+      plan outputs =
+        Plan
+          { planName = graphulaName config
+          , planLaid = reverse (stateLaid final)
+          , planRoots = maybe [] (map fst . outputsRoots) outputs
+          }
+      producedOutputs = either (const Nothing) Just generated
   pure
     GraphulaRun
       { graphulaOutcome = outcome
-      , graphulaLayout =
-          Layout
-            { layoutName = graphulaName config
-            , layoutLaid = reverse (stateLaid final)
-            }
+      , graphulaPlan = plan producedOutputs
+      , graphulaLayout = (\outputs -> Layout (plan (Just outputs)) outputs) <$> producedOutputs
       , graphulaLog =
           RunLog
-            { runLogLayout = graphulaName config
+            { runLogPlan = graphulaName config
             , runLogRecords = reverse (stateRecords final)
             , runLogFailure = Nothing
             }
       }
+  where
+    readOutputs' found outputs = readOutputs outputs found
 
 liftState :: (Monad m) => StateT GraphulaState m a -> GraphulaT m a
 liftState = GraphulaT . lift . lift

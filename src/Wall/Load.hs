@@ -1,9 +1,11 @@
 module Wall.Load (
   Loaded (..),
-  loadLayout,
+  loadPlan,
+  validatePlan,
+  checkOutputs,
 ) where
 
-import Data.Aeson (FromJSON (..), Result (..), ToJSON, Value, encode, fromJSON)
+import Data.Aeson (FromJSON (..), Result (..), ToJSON, encode, fromJSON)
 import Data.Foldable (for_)
 import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -19,7 +21,8 @@ import Type.Reflection (SomeTypeRep)
 
 import Wall.Brick (Brick (..), BrickKey (..), UniqueKey, uniquePartsText, uniquesFor)
 import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
-import Wall.Layout (Laid (..), Layout (..))
+import Wall.Layout (Outputs, OutputsProblem (..), outputsRoots)
+import Wall.Plan (Laid (..), Plan (..))
 import Wall.Registry (BrickRegistry (..), Capability, SomeBrick (..), brickDependencyFields, typeName)
 import Wall.Validation (Validation (..), failure, getValidation, valid, validates)
 
@@ -41,25 +44,27 @@ data Loaded env
   , loadedCapability :: Capability env c
   }
 
-loadLayout :: BrickRegistry env -> Value -> Either (NonEmpty Text) [Loaded env]
-loadLayout registry value = case fromJSON value of
-  Error err -> Left ("invalid layout: " <> T.pack err :| [])
-  Success layout -> getValidation (validateLayout registry layout)
+loadPlan :: BrickRegistry env -> Plan -> Either (NonEmpty Text) [Loaded env]
+loadPlan registry = getValidation . validatePlan registry
 
-validateLayout :: BrickRegistry env -> Layout -> Validation (NonEmpty Text) [Loaded env]
-validateLayout registry layout = case getValidation entries of
+validatePlan :: BrickRegistry env -> Plan -> Validation (NonEmpty Text) [Loaded env]
+validatePlan registry plan = case getValidation entries of
   Left errors -> Validation (Left errors)
   Right loadeds -> loadeds <$ for_ (duplicateUniqueKeys loadeds) failure
   where
     entries =
-      (++)
+      (\_ _ checked -> checked)
         <$> traverse
           (\identifier -> failure ("laid " <> identifier <> ": duplicate brick id"))
           repeatedIds
         <*> traverse
+          (\rootId -> failure ("roots: unknown brick id " <> rootId))
+          unknownRoots
+        <*> traverse
           (checkLaid registry outputReps positions)
           (zip [0 :: Int ..] laids)
-    laids = layoutLaid layout
+    laids = planLaid plan
+    unknownRoots = filter (`notElem` map laidId laids) (planRoots plan)
     repeatedIds =
       map
         fst
@@ -212,3 +217,24 @@ checkLaid registry outputReps positions (index, laid) =
 
 compactInputErrors :: (ToJSON e) => NonEmpty e -> Text
 compactInputErrors = TL.toStrict . TLE.decodeUtf8 . encode
+
+checkOutputs :: BrickRegistry env -> Plan -> Outputs t -> Either (NonEmpty OutputsProblem) ()
+checkOutputs registry plan outputs = case concatMap problem (outputsRoots outputs) of
+  [] -> Right ()
+  first : rest -> Left (first :| rest)
+  where
+    reps =
+      Map.fromList
+        ( mapMaybe
+            ( \laid -> case Map.lookup (laidBrick laid) (registryBricks registry) of
+                Just (SomeBrick _ _ outputRep _) -> Just (laidId laid, outputRep)
+                Nothing -> Nothing
+            )
+            (planLaid plan)
+        )
+    known = map laidId (planLaid plan)
+    problem (identifier, expected)
+      | identifier `notElem` known = [OutputsUnknownRoot identifier]
+      | otherwise = case Map.lookup identifier reps of
+          Just actual | actual /= expected -> [OutputsTypeMismatch identifier expected actual]
+          _ -> []

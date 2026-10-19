@@ -6,7 +6,7 @@ import Test.Hspec
 
 import Wall
 import Wall.Graphula
-import Wall.Graphula.Support (runWall)
+import Wall.Graphula.Support (planOf, runWall)
 
 university :: Int -> Wall (BrickReference EnrollmentId)
 university seed = do
@@ -37,14 +37,14 @@ courseInputs seed =
     laidInputs
     ( filter
         ((== BrickKey "course") . laidBrick)
-        (layoutLaid (graphOf "seeded" (university seed)))
+        (planLaid (planOf "seeded" (university seed)))
     )
 
 spec :: Spec
 spec = do
   describe "generated walls" $ do
     it "reproduces the same inputs for the same seed" $
-      graphOf "seeded" (university 7) `shouldBe` graphOf "seeded" (university 7)
+      planOf "seeded" (university 7) `shouldBe` planOf "seeded" (university 7)
 
     it "draws different inputs for different seeds" $
       courseInputs 0 `shouldNotBe` courseInputs 5

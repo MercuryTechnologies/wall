@@ -8,14 +8,14 @@ import Data.Text qualified as T
 
 import Wall.Brick (BrickKey (..))
 import Wall.Dependencies (Bond (..))
-import Wall.Layout (Laid (..), Layout (..))
+import Wall.Plan (Laid (..), Plan (..))
 
-renderMermaid :: Layout -> Text
-renderMermaid Layout {layoutLaid} =
+renderMermaid :: Plan -> Text
+renderMermaid Plan {planLaid} =
   T.unlines
     ( "flowchart LR"
-        : map nodeLine layoutLaid
-          <> concatMap edgeLines layoutLaid
+        : map nodeLine planLaid
+          <> concatMap edgeLines planLaid
     )
 
 nodeLine :: Laid -> Text

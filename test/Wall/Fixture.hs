@@ -32,6 +32,7 @@ module Wall.Fixture (
   seedPost,
   seedBand,
   seedBandJson,
+  planOf,
   World (..),
   emptyWorld,
   userCapabilities,
@@ -325,6 +326,9 @@ welcome Seeded {..} =
     post
     (PostInput "Another Brick in the Wall, Part II" "We don't need no education")
     (seededAdmin, seededTeam)
+
+planOf :: Text -> Wall a -> Plan
+planOf name wall = layoutPlan (layoutOf name (noOutput <$ wall))
 
 seedPost :: Wall (BrickReference PostOutput)
 seedPost = seedTeam >>= welcome

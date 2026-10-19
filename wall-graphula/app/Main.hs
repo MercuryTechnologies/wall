@@ -39,7 +39,7 @@ generateWith capabilities seed = do
   run <- runGraphulaT (graphulaConfig "fixtures" seed) capabilities simpleGraph
   case graphulaOutcome run of
     Left failure -> failWith (show failure)
-    Right _ -> BLC.putStrLn (encode (graphulaLayout run))
+    Right _ -> BLC.putStrLn (encode (graphulaPlan run))
 
 failWith :: String -> IO a
 failWith message = hPutStrLn stderr message >> exitFailure

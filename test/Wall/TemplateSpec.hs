@@ -11,7 +11,7 @@ import Wall.Fixture
 
 spec :: Spec
 spec = do
-  let layout = graphOf "the-wall" seedPost
+  let layout = planOf "the-wall" seedPost
   describe "template and splice" $ do
     it "splicing preserves the template shape" $ do
       let filled =
