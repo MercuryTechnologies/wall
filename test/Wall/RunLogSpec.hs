@@ -16,8 +16,8 @@ import Wall.Fixture
 
 spec :: Spec
 spec = do
-  let layout = graphOf "the-wall" seedPost
-      echoed = graphOf "the-wall" $ do
+  let plan = planOf "the-wall" seedPost
+      echoed = planOf "the-wall" $ do
         seeded <- seedTeam
         _ <- welcome seeded
         lay
@@ -26,17 +26,17 @@ spec = do
           (seededAdmin seeded, seededTeam seeded)
       execute candidate = do
         world <- newIORef emptyWorld
-        report <- runLayout exampleBricks (fixtureCapabilities world) (toJSON candidate)
+        report <- runPlan exampleBricks (fixtureCapabilities world) candidate noOutput
         pure (world, report)
-  describe "runLayout" $ do
+  describe "runPlan" $ do
     it "outside the wall: a successful run logs every brick with its provenance" $ do
-      (_, report) <- execute layout
+      (_, report) <- execute plan
       case report of
-        Left errors -> expectationFailure (show errors)
-        Right RunReport {reportLog, reportPrefix} -> do
-          runLogLayout reportLog `shouldBe` "the-wall"
+        Left failure -> expectationFailure (show failure)
+        Right ((), RunReport {reportLog, reportPartial}) -> do
+          runLogPlan reportLog `shouldBe` "the-wall"
           runLogFailure reportLog `shouldBe` Nothing
-          reportPrefix `shouldBe` Nothing
+          reportPartial `shouldBe` Nothing
           map recordId (runLogRecords reportLog) `shouldBe` ["b0", "b1", "b2", "b3"]
           map recordBrick (runLogRecords reportLog)
             `shouldBe` [BrickKey "user", BrickKey "user", BrickKey "team", BrickKey "post"]
@@ -49,11 +49,13 @@ spec = do
           recordInput (runLogRecords reportLog !! 3)
             `shouldBe` object ["title" .= ("Another Brick in the Wall, Part II" :: Text), "body" .= ("We don't need no education" :: Text)]
 
-    it "stop: a failure logs the error and dumps only the committed prefix" $ do
+    it "stop: a failure logs the error and dumps only the committed bricks" $ do
       (world, report) <- execute echoed
       case report of
-        Left errors -> expectationFailure (show errors)
-        Right RunReport {reportLog, reportPrefix} -> do
+        Right _ -> expectationFailure "expected a brick failure"
+        Left (RunLoadFailed errors) -> expectationFailure (show errors)
+        Left (RunOutputsMismatch problems) -> expectationFailure (show problems)
+        Left (RunBricksFailed RunReport {reportLog, reportPartial}) -> do
           runLogFailure reportLog
             `shouldBe` Just
               ( RunError
@@ -62,15 +64,17 @@ spec = do
                   (RunCauseBrick (toJSON DuplicatePost))
               )
           map recordId (runLogRecords reportLog) `shouldBe` ["b0", "b1", "b2", "b3"]
-          fmap (map laidId . layoutLaid) reportPrefix `shouldBe` Just ["b0", "b1", "b2", "b3"]
-          fmap layoutName reportPrefix `shouldBe` Just "the-wall"
+          fmap (map laidId . planLaid) reportPartial `shouldBe` Just ["b0", "b1", "b2", "b3"]
+          fmap planName reportPartial `shouldBe` Just "the-wall"
       finalWorld <- readIORef world
       length (worldPosts finalWorld) `shouldBe` 1
 
-    it "the wall: a layout that fails to load reports lint errors and runs nothing" $ do
-      let unknown = layout {layoutLaid = map (\laid -> laid {laidBrick = BrickKey "nobody"}) (layoutLaid layout)}
+    it "the wall: a plan that fails to load reports lint errors and runs nothing" $ do
+      let unknown = plan {planLaid = map (\laid -> laid {laidBrick = BrickKey "nobody"}) (planLaid plan)}
       (world, report) <- execute unknown
-      report `shouldSatisfy` either (const True) (const False)
+      report `shouldSatisfy` \case
+        Left (RunLoadFailed _) -> True
+        _ -> False
       readIORef world `shouldReturn` emptyWorld
 
   describe "runCommand" $ do
@@ -79,27 +83,27 @@ spec = do
           let layoutFile = directory </> "wall-run-log-spec.wall.json"
               paths =
                 RunPaths
-                  { runPathsLog = layoutFile <> ".runlog.json"
-                  , runPathsPrefix = layoutFile <> ".prefix.wall.json"
+                  { runPathsLog = directory </> "wall-run-log-spec.runlog.json"
+                  , runPathsPartial = directory </> "wall-run-log-spec.partial.wall.json"
                   }
-              cleanup = mapM_ removeIfPresent [layoutFile, runPathsLog paths, runPathsPrefix paths]
+              cleanup = mapM_ removeIfPresent [layoutFile, runPathsLog paths, runPathsPartial paths]
               removeIfPresent file = doesFileExist file >>= \present -> when present (removeFile file)
           cleanup
           result <- action layoutFile paths
           cleanup
           pure result
 
-    it "wall run: success writes a four-brick run log and no prefix" $
+    it "wall run: success writes a four-brick run log and no partial plan" $
       withFiles $ \layoutFile paths -> do
-        BL.writeFile layoutFile (encode layout)
+        BL.writeFile layoutFile (encode plan)
         world <- newIORef emptyWorld
         succeeded <- runCommand exampleBricks (fixtureCapabilities world) layoutFile paths
         succeeded `shouldBe` True
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4
-        doesFileExist (runPathsPrefix paths) `shouldReturn` False
+        doesFileExist (runPathsPartial paths) `shouldReturn` False
 
-    it "wall run: failure writes the run log and a prefix with only earlier bricks" $
+    it "wall run: failure writes the run log and a partial plan with only earlier bricks" $
       withFiles $ \layoutFile paths -> do
         BL.writeFile layoutFile (encode echoed)
         world <- newIORef emptyWorld
@@ -107,8 +111,8 @@ spec = do
         succeeded `shouldBe` False
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4
-        prefix <- decode <$> BL.readFile (runPathsPrefix paths) :: IO (Maybe Layout)
-        fmap (map laidId . layoutLaid) prefix `shouldBe` Just ["b0", "b1", "b2", "b3"]
+        partial <- decode <$> BL.readFile (runPathsPartial paths) :: IO (Maybe Plan)
+        fmap (map laidId . planLaid) partial `shouldBe` Just ["b0", "b1", "b2", "b3"]
   where
     recordsOf = \case
       Object fields | Just (Array records) <- KeyMap.lookup "records" fields -> toList records

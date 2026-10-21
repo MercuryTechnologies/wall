@@ -12,7 +12,7 @@ import Wall.Fixture
 spec :: Spec
 spec = describe "renderMermaid" $ do
   it "reproduces the prototype sketch for the seed post wall" $
-    renderMermaid (graphOf "the-wall" seedPost)
+    renderMermaid (planOf "the-wall" seedPost)
       `shouldBe` T.unlines
         [ "flowchart LR"
         , "  b0[\"b0 user\"]"
@@ -26,7 +26,7 @@ spec = describe "renderMermaid" $ do
         ]
 
   it "draws one indexed edge per element of a list slot" $
-    renderMermaid (graphOf "set-the-controls" seedBand)
+    renderMermaid (planOf "set-the-controls" seedBand)
       `shouldBe` T.unlines
         [ "flowchart LR"
         , "  b0[\"b0 user\"]"
@@ -42,16 +42,17 @@ spec = describe "renderMermaid" $ do
         , "  b4 -->|members#91;3#93;| b5"
         ]
 
-  it "renders an empty layout as a bare flowchart" $
-    renderMermaid (Layout "empty" []) `shouldBe` "flowchart LR\n"
+  it "renders an empty plan as a bare flowchart" $
+    renderMermaid (Plan "empty" [] []) `shouldBe` "flowchart LR\n"
 
   it "escapes quotes and pipes in labels" $
     renderMermaid
-      ( Layout
+      ( Plan
           "odd"
           [ Laid "b0" (BrickKey "say \"hi\"") Null Map.empty
           , Laid "b1" (BrickKey "other") Null (Map.fromList [("a|b", Single "b0")])
           ]
+          []
       )
       `shouldBe` T.unlines
         [ "flowchart LR"

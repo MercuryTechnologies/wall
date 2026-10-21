@@ -11,22 +11,28 @@ replay it against a fresh database to get the same rows. The session below
 walks through that.
 
 ```haskell
-simpleGraph :: Monad m => GraphulaT m (Placed Enrollment)
+simpleGraph :: Monad m => GraphulaT m (Outputs (Key Enrollment))
 simpleGraph = do
   school <- node buildSchool () mempty
   teacher <- node buildTeacher (placedReference school) mempty
   ...
+  pure (placedOutput enrollment)
 ```
+
+A program ends in an `Outputs`, as in core wall. `placedOutput` hands back the
+real key of a placed entity, and `runGraphulaT` returns it in `graphulaOutcome`.
+`graphulaPlan` is the plan data, and `graphulaLayout` is the `Layout t` that
+replays it with `runLayout` and returns the same typed values.
 
 - `node` and `nodeKeyed` generate an input with `Arbitrary`, apply the
   `NodeOptions` (`edit`, `constrain`, combined right to left), insert, and
   retry with a fresh input when the insert fails. Failures come back in the
   result as `GenerationFailure`. Pass `mempty` to keep the input random, or
   pin fields with `edit`, e.g. `edit (\school -> school {schoolName = "The University"})`.
-- Only committed bricks are recorded, so the layout and `RunLog` describe
+- Only committed bricks are recorded, so the plan and `RunLog` describe
   exactly what ran.
 - `graphulaIdempotent` makes a repeated `node` reuse the existing entity; the
-  layout shows the reuse as a shared brick id.
+  plan shows the reuse as a shared brick id.
 
 ## Session
 

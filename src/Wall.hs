@@ -27,6 +27,7 @@ module Wall (
   module Wall.Json,
   module Wall.Load,
   module Wall.Mermaid,
+  module Wall.Plan,
   module Wall.Registry,
   module Wall.Runner,
   module Wall.Template,
@@ -34,10 +35,10 @@ module Wall (
   MonadWall (..),
   Wall,
   wallTo,
-  graphOf,
+  layoutOf,
 ) where
 
-import Control.Monad.Trans.State.Strict (State, execState, get, put)
+import Control.Monad.Trans.State.Strict (State, get, put, runState)
 import Data.Aeson (ToJSON (..))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -49,6 +50,7 @@ import Wall.Json
 import Wall.Layout
 import Wall.Load
 import Wall.Mermaid
+import Wall.Plan
 import Wall.Registry
 import Wall.Runner
 import Wall.Template
@@ -100,10 +102,15 @@ instance MonadWall GraphM where
 dependenciesFor :: (HasDependencies d) => Brick i d e c o -> PositionalReference d -> Dependencies d
 dependenciesFor _ = positionalDependencies
 
-graphOf :: Text -> Wall a -> Layout
-graphOf name wall =
-  let finalState = execState (runGraphM (wallTo wall)) (GraphState 0 [])
+layoutOf :: Text -> Wall (Outputs t) -> Layout t
+layoutOf name wall =
+  let (outputs, finalState) = runState (runGraphM (wallTo wall)) (GraphState 0 [])
    in Layout
-        { layoutName = name
-        , layoutLaid = reverse (graphLaid finalState)
+        { layoutPlan =
+            Plan
+              { planName = name
+              , planLaid = reverse (graphLaid finalState)
+              , planRoots = map fst (outputsRoots outputs)
+              }
+        , layoutOutputs = outputs
         }

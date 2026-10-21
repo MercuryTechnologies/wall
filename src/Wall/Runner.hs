@@ -6,14 +6,16 @@ module Wall.Runner (
   RunLog (..),
   RunReport (..),
   runCommitted,
+  RunFailure (..),
   runLoaded,
+  runPlan,
   runLayout,
   describeRunError,
 ) where
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT, except, runExceptT, throwE, withExceptT)
-import Data.Aeson (Result (..), ToJSON (..), Value (..), encode, fromJSON, object, (.=))
+import Data.Aeson (ToJSON (..), Value (..), encode, object, (.=))
 import Data.Dynamic (Dynamic, toDyn)
 import Data.Foldable (for_)
 import Data.List (nub)
@@ -28,8 +30,9 @@ import Data.Text.Lazy.Encoding qualified as TLE
 
 import Wall.Brick (Brick (..), BrickKey (..), UniqueKey (..), UniquePart (..), uniquesFor)
 import Wall.Dependencies (BrickId (..), DependencyError (..), HasDependencies (..), SlotArity (..))
-import Wall.Layout (Laid (..), Layout (..))
-import Wall.Load (Loaded (..), loadLayout)
+import Wall.Layout (Layout (..), Outputs, OutputsProblem, readOutputs)
+import Wall.Load (Loaded (..), checkOutputs, loadPlan)
+import Wall.Plan (Laid (..), Plan (..))
 import Wall.Registry (BrickRegistry, typeName)
 import Wall.Validation (getValidation)
 
@@ -128,47 +131,64 @@ runCommitted outcome =
   Map.fromList (map (\record -> (BrickId (recordId record), recordOutput record)) (runRecords outcome))
 
 data RunLog = RunLog
-  { runLogLayout :: Text
+  { runLogPlan :: Text
   , runLogRecords :: [RunRecord]
   , runLogFailure :: Maybe RunError
   }
   deriving stock (Show, Eq)
 
 instance ToJSON RunLog where
-  toJSON RunLog {runLogLayout, runLogRecords, runLogFailure} =
+  toJSON RunLog {runLogPlan, runLogRecords, runLogFailure} =
     object
-      [ "layout" .= runLogLayout
+      [ "plan" .= runLogPlan
       , "records" .= runLogRecords
       , "failure" .= runLogFailure
       ]
 
 data RunReport = RunReport
   { reportLog :: RunLog
-  , reportPrefix :: Maybe Layout
+  , reportPartial :: Maybe Plan
   }
   deriving stock (Show, Eq)
 
-runLayout :: (Monad m) => BrickRegistry env -> env m -> Value -> m (Either (NonEmpty Text) RunReport)
-runLayout registry environment value = case loadLayout registry value of
-  Left errors -> pure (Left errors)
-  Right loaded -> do
-    outcome <- runLoaded environment loaded
-    pure (Right (RunReport (logOf outcome) (prefixOf outcome)))
+data RunFailure
+  = RunLoadFailed (NonEmpty Text)
+  | RunBricksFailed RunReport
+  | RunOutputsMismatch (NonEmpty OutputsProblem)
+  deriving stock (Show, Eq)
+
+runLayout :: (Monad m) => BrickRegistry env -> env m -> Layout t -> m (Either RunFailure (t, RunReport))
+runLayout registry environment (Layout plan outputs) = runPlan registry environment plan outputs
+
+runPlan :: (Monad m) => BrickRegistry env -> env m -> Plan -> Outputs t -> m (Either RunFailure (t, RunReport))
+runPlan registry environment plan outputs = case loadPlan registry plan of
+  Left errors -> pure (Left (RunLoadFailed errors))
+  Right loaded -> case checkOutputs registry plan outputs of
+    Left problems -> pure (Left (RunOutputsMismatch problems))
+    Right () -> do
+      (outcome, found) <- runLoadedWith environment loaded
+      let report = RunReport (logOf outcome) (partialOf outcome)
+      pure $ case runFailure outcome of
+        Just _ -> Left (RunBricksFailed report)
+        Nothing -> case readOutputs outputs found of
+          Left problems -> Left (RunOutputsMismatch problems)
+          Right value -> Right (value, report)
   where
-    name = case fromJSON value of
-      Success layout -> layoutName layout
-      Error _ -> ""
     logOf outcome =
       RunLog
-        { runLogLayout = name
+        { runLogPlan = planName plan
         , runLogRecords = runRecords outcome
         , runLogFailure = runFailure outcome
         }
-    prefixOf outcome = case (runFailure outcome, fromJSON value) of
-      (Just _, Success layout) ->
+    partialOf outcome = case runFailure outcome of
+      Just _ ->
         let committed = Set.fromList (map recordId (runRecords outcome))
-         in Just layout {layoutLaid = filter (\laid -> Set.member (laidId laid) committed) (layoutLaid layout)}
-      _ -> Nothing
+         in Just
+              plan
+                { planLaid = filter (\laid -> Set.member (laidId laid) committed) (planLaid plan)
+                , planRoots = filter (`Set.member` committed) (planRoots plan)
+                }
+      Nothing -> Nothing
 
 data RunnerOutput = RunnerOutput
   { runnerOutputValue :: Value
@@ -182,13 +202,17 @@ data RunnerState = RunnerState
   }
 
 runLoaded :: (Monad m) => env m -> [Loaded env] -> m RunOutcome
-runLoaded environment = go (RunnerState Map.empty [] Map.empty)
+runLoaded environment loaded = fst <$> runLoadedWith environment loaded
+
+runLoadedWith :: (Monad m) => env m -> [Loaded env] -> m (RunOutcome, Map BrickId Dynamic)
+runLoadedWith environment = go (RunnerState Map.empty [] Map.empty)
   where
-    go state [] = pure (RunOutcome (reverse (runnerRecords state)) Nothing)
+    dynamics state = Map.map runnerOutputDynamic (runnerOutputs state)
+    go state [] = pure (RunOutcome (reverse (runnerRecords state)) Nothing, dynamics state)
     go state (loaded : rest) =
       runBrick environment state loaded >>= \case
         Left failure ->
-          pure (RunOutcome (reverse (runnerRecords state)) (Just failure))
+          pure (RunOutcome (reverse (runnerRecords state)) (Just failure), dynamics state)
         Right state' -> go state' rest
 
 runBrick :: (Monad m) => env m -> RunnerState -> Loaded env -> m (Either RunError RunnerState)

@@ -10,7 +10,7 @@ import Test.Hspec
 
 import Wall
 import Wall.Graphula
-import Wall.Graphula.Support (runWall)
+import Wall.Graphula.Support (planOf, runWall)
 
 university :: Wall (BrickReference EnrollmentId)
 university = do
@@ -57,7 +57,7 @@ spec = do
         `shouldBe` Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.Teacher"
 
     it "keeps foreign keys out of a brick's inputs" $ do
-      let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (layoutLaid (graphOf "test" university))
+      let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (planLaid (planOf "test" university))
       fmap laidInputs laidTeacher `shouldBe` Just (object ["name" .= ("Kilvin" :: Text)])
       fmap (Map.keys . laidDependencies) laidTeacher `shouldBe` Just ["school"]
 

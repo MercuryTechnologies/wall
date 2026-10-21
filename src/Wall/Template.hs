@@ -14,7 +14,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
-import Wall.Layout (Laid (..), Layout (..))
+import Wall.Plan (Laid (..), Plan (..))
 
 data TemplateField = TemplateField
   { templateFieldType :: Text
@@ -32,10 +32,10 @@ $(deriveJsonWith "templateField" ''TemplateField)
 
 $(deriveJsonWith "template" ''Template)
 
-templateOf :: Layout -> Template
-templateOf layout =
+templateOf :: Plan -> Template
+templateOf plan =
   Template
-    { templateName = layoutName layout
+    { templateName = planName plan
     , templateFields =
         Map.fromList
           ( map
@@ -46,22 +46,22 @@ templateOf layout =
                       (valueToMap (laidInputs laid))
                   )
               )
-              (layoutLaid layout)
+              (planLaid plan)
           )
     }
 
 templateShape :: Template -> Map Text (Map Text Text)
 templateShape template = Map.map (Map.map templateFieldType) (templateFields template)
 
-spliceFill :: Layout -> Value -> Either Text Layout
-spliceFill layout filled = do
+spliceFill :: Plan -> Value -> Either Text Plan
+spliceFill plan filled = do
   fills <- asObject "fill file" filled
-  let laidIds = map laidId (layoutLaid layout)
+  let laidIds = map laidId (planLaid plan)
   for_ (Map.keys fills) $ \identifier ->
     unless (identifier `elem` laidIds) $
       Left ("unknown brick id in fill: " <> identifier)
-  splicedLaid <- mapM (spliceLaid fills) (layoutLaid layout)
-  pure layout {layoutLaid = splicedLaid}
+  splicedLaid <- mapM (spliceLaid fills) (planLaid plan)
+  pure plan {planLaid = splicedLaid}
   where
     spliceLaid fills laid = case Map.lookup (laidId laid) fills of
       Nothing -> Right laid
