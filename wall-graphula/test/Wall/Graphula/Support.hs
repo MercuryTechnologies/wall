@@ -14,45 +14,45 @@ import Database.Persist.Sql (SqlBackend)
 import Wall
 import Wall.Graphula
 
-planOf :: Text -> Wall a -> Plan
-planOf name wall = layoutPlan (layoutOf name (noOutput <$ wall))
+planOf :: Text -> (forall s. Wall s (Outputs s ())) -> Plan
+planOf name wall = layoutPlan (layoutWith name wall)
 
-runWall :: Wall a -> (SqlBackend -> RunReport -> IO b) -> IO b
+runWall :: (forall s. Wall s (Outputs s ())) -> (SqlBackend -> RunReport -> IO b) -> IO b
 runWall wall = replay (planOf "test" wall)
-
-runGeneratedOutputsWith ::
-  (GraphulaConfig -> GraphulaConfig) ->
-  Int ->
-  GraphulaT IO (Outputs t) ->
-  (SqlBackend -> GraphulaRun t -> IO b) ->
-  IO b
-runGeneratedOutputsWith configure seed program continue =
-  withSqliteCapabilities migrateAll $ \backend capabilities -> do
-    run <- runGraphulaT (configure (graphulaConfig "generated" seed)) capabilities program
-    continue backend run
-
-runGeneratedOutputs :: Int -> GraphulaT IO (Outputs t) -> (SqlBackend -> GraphulaRun t -> IO b) -> IO b
-runGeneratedOutputs = runGeneratedOutputsWith id
 
 runGeneratedWith ::
   (GraphulaConfig -> GraphulaConfig) ->
   Int ->
-  GraphulaT IO a ->
-  (SqlBackend -> GraphulaRun () -> IO b) ->
+  (forall s. GraphulaT s IO (Outputs s t)) ->
+  (SqlBackend -> GraphulaRun t -> IO b) ->
   IO b
-runGeneratedWith configure seed program = runGeneratedOutputsWith configure seed (noOutput <$ program)
+runGeneratedWith configure seed program continue =
+  withSqliteCapabilities migrateAll $ \backend capabilities -> do
+    run <- runGraphulaT (configure (graphulaConfig "generated" seed)) capabilities program
+    continue backend run
 
-runGenerated :: Int -> GraphulaT IO a -> (SqlBackend -> GraphulaRun () -> IO b) -> IO b
+runGeneratedOutputs ::
+  Int ->
+  (forall s. GraphulaT s IO (Outputs s t)) ->
+  (SqlBackend -> GraphulaRun t -> IO b) ->
+  IO b
+runGeneratedOutputs = runGeneratedWith id
+
+runGenerated ::
+  Int ->
+  (forall s. GraphulaT s IO (Outputs s t)) ->
+  (SqlBackend -> GraphulaRun t -> IO b) ->
+  IO b
 runGenerated = runGeneratedWith id
 
 replay :: Plan -> (SqlBackend -> RunReport -> IO b) -> IO b
 replay plan continue =
   withSqliteCapabilities migrateAll $ \backend capabilities -> do
-    result <- runPlan entityBricks capabilities plan noOutput
+    result <- runPlan universityRegistry (entityMasons capabilities) plan
     case result of
       Left (RunBricksFailed report) -> continue backend report
       Left failure -> fail (show failure)
-      Right ((), report) -> continue backend report
+      Right report -> continue backend report
 
 failingFirst :: Int -> EntityCapabilities IO -> IO (EntityCapabilities IO)
 failingFirst failures capabilities = do

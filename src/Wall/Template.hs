@@ -1,3 +1,4 @@
+-- | Input templates for plans and applying fill files to them.
 module Wall.Template (
   Template (..),
   TemplateField (..),
@@ -16,12 +17,14 @@ import Data.Text (Text)
 import Wall.Json (deriveJsonWith, jsonKind, mapToValue, valueToMap)
 import Wall.Plan (Laid (..), Plan (..))
 
+-- | The JSON type of one input field and, if known, its current value.
 data TemplateField = TemplateField
   { templateFieldType :: Text
   , templateFieldExample :: Maybe Value
   }
   deriving stock (Show, Eq)
 
+-- | A plan's name and, per brick id, its input fields.
 data Template = Template
   { templateName :: Text
   , templateFields :: Map Text (Map Text TemplateField)
@@ -32,6 +35,7 @@ $(deriveJsonWith "templateField" ''TemplateField)
 
 $(deriveJsonWith "template" ''Template)
 
+-- | Build the input template of a plan from the current inputs of each brick.
 templateOf :: Plan -> Template
 templateOf plan =
   Template
@@ -50,9 +54,13 @@ templateOf plan =
           )
     }
 
+-- | Reduce a template to the JSON type of each field, per brick id.
 templateShape :: Template -> Map Text (Map Text Text)
 templateShape template = Map.map (Map.map templateFieldType) (templateFields template)
 
+{- | Apply a fill file, a JSON object keyed by brick id, to a plan's inputs.
+Unknown brick ids and unknown fields are rejected.
+-}
 spliceFill :: Plan -> Value -> Either Text Plan
 spliceFill plan filled = do
   fills <- asObject "fill file" filled

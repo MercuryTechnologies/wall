@@ -1,3 +1,4 @@
+-- | Graphula on wall: a 'GraphulaT' program generates and inserts a graph of entities, and the committed bricks come out as a replayable plan.
 module Wall.Graphula (
   module Wall.Graphula.Entity,
   module Wall.Graphula.Entities,

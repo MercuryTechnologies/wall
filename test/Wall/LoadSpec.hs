@@ -9,7 +9,7 @@ import Test.Hspec
 import Wall
 import Wall.Dependencies (Bond (..))
 import Wall.Fixture
-import Wall.Fixture.Billing (collidingBricks)
+import Wall.Fixture.Colliding (billingRegistry)
 
 decodedPlan :: Value -> Plan
 decodedPlan value = case fromJSON value of
@@ -18,8 +18,8 @@ decodedPlan value = case fromJSON value of
 
 spec :: Spec
 spec = do
-  let registry = exampleBricks
-      layout = planOf "the-wall" seedPost
+  let registry = demoRegistry
+      layout = planOf "the-wall" (noOutput <$ seedPost)
       hasError needle = any (T.isInfixOf needle)
       rebondLaid identifier update =
         map
@@ -29,7 +29,7 @@ spec = do
     it "round-trips planOf output through the registry" $ do
       case loadPlan registry layout of
         Left errors -> fail (show errors)
-        Right loaded -> length loaded `shouldBe` 4
+        Right loaded -> length (loadedBricks loaded) `shouldBe` 4
 
     it "comfortably numb: flags type mismatches per edge" $ do
       let rebonded =
@@ -71,9 +71,9 @@ spec = do
     it "flags inputs rejected by brick input validation" $ do
       let badEmail = planOf "bad-email" $ do
             _ <- lay user (UserInput "Nick Mason" "not-an-email") ()
-            pure ()
+            pure noOutput
       case loadPlan registry badEmail of
-        Left errors -> errors `shouldSatisfy` hasError "InvalidEmail"
+        Left errors -> errors `shouldSatisfy` hasError "invalid email: not-an-email"
         Right _ -> fail "expected a lint failure"
 
     it "stop: input validation rejects an empty title before anything runs" $ do
@@ -84,14 +84,14 @@ spec = do
                     object ["title" .= ("" :: Text), "body" .= ("We don't need no education" :: Text)]
                 }
       case loadPlan registry (layout {planLaid = faulty}) of
-        Left errors -> errors `shouldSatisfy` hasError "TitleEmpty"
+        Left errors -> errors `shouldSatisfy` hasError "title is empty"
         Right _ -> fail "expected a lint failure"
 
     it "flags duplicate unique keys within a layout" $ do
       let doubled = planOf "doubled" $ do
             _ <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             _ <- lay user (UserInput "Roger Waters Jr." "roger@pinkfloyd.test") ()
-            pure ()
+            pure noOutput
       case loadPlan registry doubled of
         Left errors -> errors `shouldSatisfy` hasError "duplicate unique key"
         Right _ -> fail "expected a lint failure"
@@ -99,9 +99,9 @@ spec = do
     it "flags the same input under the same dependency as a duplicate unique key" $ do
       let doubled = planOf "doubled-band" $ do
             manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
-            _ <- lay band (BandInput "Pink Floyd") (manager, [])
-            _ <- lay band (BandInput "Pink Floyd") (manager, [])
-            pure ()
+            _ <- lay band (BandInput "Pink Floyd") (BandReferences manager [])
+            _ <- lay band (BandInput "Pink Floyd") (BandReferences manager [])
+            pure noOutput
       case loadPlan registry doubled of
         Left errors -> errors `shouldSatisfy` hasError "b2: duplicate unique key [\"Pink Floyd\", b0] (already laid b1)"
         Right _ -> fail "expected a lint failure"
@@ -110,12 +110,12 @@ spec = do
       let separate = planOf "separate-bands" $ do
             steve <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
             bob <- lay user (UserInput "Bob Klose" "bob@pinkfloyd.test") ()
-            _ <- lay band (BandInput "Pink Floyd") (steve, [])
-            _ <- lay band (BandInput "Pink Floyd") (bob, [])
-            pure ()
+            _ <- lay band (BandInput "Pink Floyd") (BandReferences steve [])
+            _ <- lay band (BandInput "Pink Floyd") (BandReferences bob [])
+            pure noOutput
       case loadPlan registry separate of
         Left errors -> fail (show errors)
-        Right loaded -> length loaded `shouldBe` 4
+        Right loaded -> length (loadedBricks loaded) `shouldBe` 4
 
     it "the trial: accumulates independent faults in one pass" $ do
       let broken =
@@ -154,7 +154,7 @@ spec = do
                          ]
                      ]
               ]
-      case loadPlan collidingBricks (decodedPlan clashing) of
+      case loadPlan billingRegistry (decodedPlan clashing) of
         Left errors ->
           errors
             `shouldSatisfy` hasError
@@ -166,12 +166,12 @@ spec = do
         Left err -> fail err
         Right value -> case loadPlan registry (decodedPlan value) of
           Left errors -> fail (show errors)
-          Right loaded -> length loaded `shouldBe` 6
+          Right loaded -> length (loadedBricks loaded) `shouldBe` 6
 
     it "lint checks every element of a list slot on its own" $ do
       let teamAndBand = planOf "team-and-band" $ do
             seeded <- seedTeam
-            lay band (BandInput "Pink Floyd") (seededAdmin seeded, [seededMember seeded])
+            noOutput <$ lay band (BandInput "Pink Floyd") (BandReferences (seededAdmin seeded) [seededMember seeded])
           broken =
             map
               ( \laid ->
@@ -189,7 +189,7 @@ spec = do
         Right _ -> fail "expected a lint failure"
 
     it "lint rejects a list where one brick is expected, and one brick where a list is expected" $ do
-      let bandLayout = planOf "band" seedBand
+      let bandLayout = planOf "band" (noOutput <$ seedBand)
           broken =
             map
               ( \laid ->

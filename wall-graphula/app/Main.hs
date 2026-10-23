@@ -7,7 +7,7 @@ import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
 import Text.Read (readMaybe)
-import Wall (wallMain)
+import Wall (Backend, ioBackend, wallMain)
 import Wall.Graphula
 
 main :: IO ()
@@ -24,12 +24,15 @@ main = do
       path <- databasePath
       withSqliteCapabilitiesAt path migrateAll $ \backend _ ->
         tableRows backend >>= BLC.putStrLn . encode
-    _ -> wallMain entityBricks withCapabilities
+    _ -> wallMain universityRegistry withBackend
 
 withCapabilities :: (EntityCapabilities IO -> IO a) -> IO a
 withCapabilities action = do
   path <- databasePath
   withSqliteCapabilitiesAt path migrateAll $ \_ capabilities -> action capabilities
+
+withBackend :: (Backend University -> IO a) -> IO a
+withBackend action = withCapabilities (action . ioBackend . entityMasons)
 
 databasePath :: IO T.Text
 databasePath = maybe ":memory:" T.pack <$> lookupEnv "WALL_DB"

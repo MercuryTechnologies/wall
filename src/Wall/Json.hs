@@ -1,3 +1,4 @@
+-- | JSON helpers shared by the library.
 module Wall.Json (
   deriveJsonWith,
   jsonKind,
@@ -18,6 +19,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Language.Haskell.TH
 
+-- | The JSON type name of a value: @string@, @number@, @boolean@, @null@, @array@ or @object@.
 jsonKind :: Value -> Text
 jsonKind = \case
   String _ -> "string"
@@ -27,18 +29,24 @@ jsonKind = \case
   Array _ -> "array"
   Object _ -> "object"
 
+-- | The fields of a JSON object; any other value gives an empty map.
 valueToMap :: Value -> Map Text Value
 valueToMap (Object keyValuePairs) =
   Map.fromList (map (first Key.toText) (KeyMap.toList keyValuePairs))
 valueToMap _ = Map.empty
 
+-- | Build a JSON object from a map.
 mapToValue :: Map Text Value -> Value
 mapToValue = Object . KeyMap.fromList . map (first Key.fromText) . Map.toList
 
+-- | Lowercase the first character.
 lowerFirst :: String -> String
 lowerFirst (character : rest) = toLower character : rest
 lowerFirst [] = []
 
+{- | Derive JSON instances for a single-constructor record, stripping a field prefix and lowercasing the next letter for the key.
+Nothing fields are omitted. Fails if a field lacks the prefix or two fields collide on a key.
+-}
 deriveJsonWith :: String -> Name -> Q [Dec]
 deriveJsonWith prefix name = do
   fieldNames <- recordFieldNames name

@@ -3,20 +3,21 @@ module Wall.Fixture.Billing (
   invoice,
   BillingUserInput (..),
   InvoiceInput (..),
-  InvoiceDependencies,
+  InvoiceDependencies (..),
   UserOutput (..),
   InvoiceOutput (..),
-  collidingBricks,
-  collidingCapabilities,
+  Invoicing,
+  InvoicingMasons (..),
+  invoicingRegistry,
+  invoicingMasons,
+  pureInvoicing,
 ) where
 
 import Data.Aeson (ToJSON)
 import Data.Text (Text)
 
-import Wall.Fixture qualified as Fixture
+import Wall.Fixture.Receipt qualified as Receipt
 import Wall.TH
-
-newtype NoCapabilities m = NoCapabilities (m ())
 
 newtype BillingUserInput = BillingUserInput {plan :: Text}
   deriving stock (Show, Eq)
@@ -27,15 +28,11 @@ newtype UserOutput = UserOutput {billingUserId :: Text}
   deriving stock (Show, Eq)
   deriving newtype (ToJSON)
 
-billingUser :: Brick BillingUserInput () Text NoCapabilities UserOutput
+billingUser :: Brick BillingUserInput () UserOutput
 billingUser =
-  Brick
-    { brickKey = BrickKey "billing-user"
-    , brickDescription = "Create a billing user"
-    , brickInputValidation = const valid
-    , brickUniqueBy = \_ _ -> []
-    , brickBuild = \_ (BillingUserInput billingPlan) () -> pure (Right (UserOutput billingPlan))
-    }
+  brick "billing-user"
+    & description "Create a billing user"
+    & exampleInput (BillingUserInput "pro")
 
 newtype InvoiceInput = InvoiceInput {amount :: Int}
   deriving stock (Show, Eq)
@@ -43,7 +40,7 @@ newtype InvoiceInput = InvoiceInput {amount :: Int}
 $(deriveJsonWith "" ''InvoiceInput)
 
 newtype InvoiceDependencies = InvoiceDependencies
-  { invoiceDependenciesCustomer :: UserOutput
+  { customer :: UserOutput
   }
 
 $(deriveDependencies ''InvoiceDependencies)
@@ -52,27 +49,20 @@ newtype InvoiceOutput = InvoiceOutput {invoiceId :: Text}
   deriving stock (Show, Eq)
   deriving newtype (ToJSON)
 
-invoice :: Brick InvoiceInput InvoiceDependencies Text NoCapabilities InvoiceOutput
+invoice :: Brick InvoiceInput InvoiceDependencies InvoiceOutput
 invoice =
-  Brick
-    { brickKey = BrickKey "invoice"
-    , brickDescription = "Create an invoice for a billing user"
-    , brickInputValidation = const valid
-    , brickUniqueBy = \input customer -> [onInput (amount input) <> onDependency customer]
-    , brickBuild = \_ _ dependencies ->
-        pure (Right (InvoiceOutput (billingUserId (invoiceDependenciesCustomer dependencies))))
-    }
+  brick "invoice"
+    & description "Create an invoice for a billing user"
+    & exampleInput (InvoiceInput 10)
+    & uniqueBy (\input references -> [onInput (amount input) <> onDependency references])
 
-collidingCapabilities :: Fixture.UserCapabilities IO
-collidingCapabilities =
-  Fixture.UserCapabilities
-    { Fixture.findUser = const (pure Nothing)
-    , Fixture.createUser = const (pure (Right (Fixture.UserOutput (Fixture.UserId "u0"))))
-    }
+$(deriveRegistry "Invoicing" ['billingUser, 'invoice, 'Receipt.receipt])
 
-collidingBricks :: BrickRegistry Fixture.UserCapabilities
-collidingBricks =
-  registerBrick invoice (\_ -> NoCapabilities (pure ())) (InvoiceInput 10)
-    . registerBrick billingUser (\_ -> NoCapabilities (pure ())) (BillingUserInput "pro")
-    . registerBrick Fixture.user id (Fixture.UserInput "Syd Barrett" "syd@pinkfloyd.test")
-    $ emptyBricks
+pureInvoicing :: (Monad m) => InvoicingMasons m
+pureInvoicing =
+  InvoicingMasons
+    { masonBillingUser = \(BillingUserInput billingPlan) () -> pure (Right (UserOutput billingPlan))
+    , masonInvoice = \_ dependencies ->
+        pure (Right (InvoiceOutput (billingUserId (customer dependencies))))
+    , masonReceipt = Receipt.receiptMason
+    }

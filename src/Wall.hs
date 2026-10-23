@@ -1,47 +1,73 @@
+{- | wall describes how the things a system needs are created, and in what order.
+
+A brick describes one kind of thing, a registry lists every brick of an
+application, masons do the work for each brick, a plan is plain data naming
+the bricks to create, and a layout is a plan built in Haskell.
+-}
 module Wall (
-  module Wall.Layout,
+  -- * Bricks
   module Wall.Brick,
-  module Wall.Cli,
+  module Wall.Validation,
+  (&),
+
+  -- * Dependencies
   BrickId (..),
-  BrickReference (..),
+  BrickReference,
+  Unscoped,
+  unsafeReference,
+  referenceId,
+  HasDependencies (..),
+  DependencyError (..),
+  Dependencies,
+  mkDependenciesUnchecked,
   Mortar (..),
   Bond,
   bondTargets,
-  Slot (..),
-  SlotArity (..),
-  Dependencies,
-  mkDependenciesUnchecked,
-  bondMany,
   bondOne,
+  bondMany,
   mortarOf,
   mortarTargets,
+  Slot (..),
+  SlotArity (..),
   someRep,
   mkText,
-  HasDependencies (..),
-  DependencyError (..),
   fieldAt,
   fieldsAt,
   referenceAt,
   referencesAt,
   Proxy (..),
-  module Wall.Json,
-  module Wall.Load,
-  module Wall.Mermaid,
-  module Wall.Plan,
-  module Wall.Registry,
-  module Wall.Runner,
-  module Wall.Template,
-  module Wall.Validation,
-  MonadWall (..),
+
+  -- * Layouts
   Wall,
-  wallTo,
+  lay,
   layoutOf,
+  layoutWith,
+  module Wall.Layout,
+
+  -- * Registries and masons
+  module Wall.Registry,
+  module Wall.Masons,
+
+  -- * Plans
+  module Wall.Plan,
+  module Wall.Json,
+  module Wall.Template,
+  module Wall.Mermaid,
+
+  -- * Loading and running
+  module Wall.Load,
+  module Wall.Runner,
+
+  -- * Command line
+  module Wall.Cli,
 ) where
 
 import Control.Monad.Trans.State.Strict (State, get, put, runState)
 import Data.Aeson (ToJSON (..))
+import Data.Function ((&))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Typeable (Typeable)
 
 import Wall.Brick
 import Wall.Cli
@@ -49,6 +75,7 @@ import Wall.Dependencies
 import Wall.Json
 import Wall.Layout
 import Wall.Load
+import Wall.Masons
 import Wall.Mermaid
 import Wall.Plan
 import Wall.Registry
@@ -56,61 +83,60 @@ import Wall.Runner
 import Wall.Template
 import Wall.Validation
 
-class (Monad m) => MonadWall m where
-  lay :: (ToJSON i, HasDependencies d) => Brick i d e c o -> i -> PositionalReference d -> m (BrickReference o)
-
-newtype Wall a = Wall (forall m. (MonadWall m) => m a)
-
-wallTo :: forall m a. (MonadWall m) => Wall a -> m a
-wallTo (Wall wallAction) = wallAction
-
-instance Functor Wall where
-  fmap function (Wall wallAction) = Wall (fmap function wallAction)
-
-instance Applicative Wall where
-  pure value = Wall (pure value)
-  Wall wallFunction <*> Wall wallAction = Wall (wallFunction <*> wallAction)
-
-instance Monad Wall where
-  Wall wallAction >>= next = Wall (wallAction >>= \value -> wallTo (next value))
-
-instance MonadWall Wall where
-  lay brick input dependencies = Wall (lay brick input dependencies)
-
 data GraphState = GraphState
   { graphNext :: !Int
   , graphLaid :: [Laid]
   }
 
-newtype GraphM a = GraphM {runGraphM :: State GraphState a}
+-- | Builds a layout by laying bricks in order; the scope @s@ ties references to it.
+newtype Wall s a = Wall (State GraphState a)
   deriving newtype (Functor, Applicative, Monad)
 
-instance MonadWall GraphM where
-  lay brick input dependencies = GraphM $ do
-    state <- get
-    let freshId = BrickId ("b" <> T.pack (show (graphNext state)))
-        laid =
-          Laid
-            { laidId = brickIdText freshId
-            , laidBrick = brickKey brick
-            , laidInputs = toJSON input
-            , laidDependencies = mortarTargets (dependenciesFor brick dependencies)
-            }
-    put state {graphNext = graphNext state + 1, graphLaid = laid : graphLaid state}
-    pure (BrickReference freshId)
+-- | Makes a reference from an id without checking it; the caller vouches for the scope and type.
+unsafeReference :: BrickId -> BrickReference s a
+unsafeReference = BrickReference
 
-dependenciesFor :: (HasDependencies d) => Brick i d e c o -> PositionalReference d -> Dependencies d
-dependenciesFor _ = positionalDependencies
+-- | The id of the brick a reference points to.
+referenceId :: BrickReference s a -> BrickId
+referenceId (BrickReference identifier) = identifier
 
-layoutOf :: Text -> Wall (Outputs t) -> Layout t
-layoutOf name wall =
-  let (outputs, finalState) = runState (runGraphM (wallTo wall)) (GraphState 0 [])
+-- | Adds a brick with its input and dependency references to the layout, and returns a reference to its output.
+lay ::
+  forall i d o s.
+  (ToJSON i, HasDependencies d) =>
+  Brick i d o ->
+  i ->
+  References d s ->
+  Wall s (BrickReference s o)
+lay definition input references = Wall $ do
+  state <- get
+  let freshId = BrickId ("b" <> T.pack (show (graphNext state)))
+      laid =
+        Laid
+          { laidId = brickIdText freshId
+          , laidBrick = brickKey definition
+          , laidInputs = toJSON input
+          , laidDependencies = mortarTargets (toDependencies @d @s references)
+          }
+  put state {graphNext = graphNext state + 1, graphLaid = laid : graphLaid state}
+  pure (BrickReference freshId)
+
+runWall :: Wall s a -> (a, GraphState)
+runWall (Wall action) = runState action (GraphState 0 [])
+
+-- | Builds a layout named @name@ that returns the given outputs.
+layoutWith :: Text -> (forall s. Wall s (Outputs s t)) -> Layout t
+layoutWith name wall =
+  let (outputs, finalState) = runWall wall
    in Layout
         { layoutPlan =
             Plan
               { planName = name
               , planLaid = reverse (graphLaid finalState)
-              , planRoots = map fst (outputsRoots outputs)
               }
-        , layoutOutputs = outputs
+        , layoutOutputs = unscopeOutputs outputs
         }
+
+-- | Builds a layout that returns the output of one reference.
+layoutOf :: (Typeable o) => Text -> (forall s. Wall s (BrickReference s o)) -> Layout o
+layoutOf name wall = layoutWith name (output <$> wall)

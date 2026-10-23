@@ -1,3 +1,4 @@
+-- | SQLite backing for graphula runs.
 module Wall.Graphula.Sqlite (
   sqliteEntityCapabilities,
   withSqliteCapabilities,
@@ -18,6 +19,7 @@ import Database.Persist.Sqlite (withSqliteConn)
 import UnliftIO.Exception (tryAny)
 import Wall.Graphula.Entity (EntityCapabilities (..), SqlEntity)
 
+-- | Capabilities for a 'SqlBackend'; unique violations and exceptions come back as 'Left'. A keyed insert of an identical existing row succeeds.
 sqliteEntityCapabilities :: SqlBackend -> EntityCapabilities IO
 sqliteEntityCapabilities backend =
   EntityCapabilities
@@ -53,21 +55,26 @@ attempt backend action =
     Left exception -> pure (Left (T.pack (show exception)))
     Right result -> pure result
 
+-- | Open the SQLite database at the path, run the migration, then the action.
 withSqliteBackendAt :: Text -> Migration -> (SqlBackend -> IO a) -> IO a
 withSqliteBackendAt path migration action =
   runNoLoggingT . withSqliteConn path $ \backend -> liftIO $ do
     _ <- runSqlConn (runMigrationQuiet migration) backend
     action backend
 
+-- | Like 'withSqliteBackendAt' on a fresh in-memory database.
 withSqliteBackend :: Migration -> (SqlBackend -> IO a) -> IO a
 withSqliteBackend = withSqliteBackendAt ":memory:"
 
+-- | Like 'withSqliteBackendAt', also passing the backend's capabilities.
 withSqliteCapabilitiesAt :: Text -> Migration -> (SqlBackend -> EntityCapabilities IO -> IO a) -> IO a
 withSqliteCapabilitiesAt path migration action =
   withSqliteBackendAt path migration $ \backend -> action backend (sqliteEntityCapabilities backend)
 
+-- | Like 'withSqliteCapabilitiesAt' on a fresh in-memory database.
 withSqliteCapabilities :: Migration -> (SqlBackend -> EntityCapabilities IO -> IO a) -> IO a
 withSqliteCapabilities = withSqliteCapabilitiesAt ":memory:"
 
+-- | Select every row of a table.
 selectRows :: (PersistEntity a, PersistEntityBackend a ~ SqlBackend) => SqlBackend -> IO [Entity a]
 selectRows = runSqlConn (selectList [] [])

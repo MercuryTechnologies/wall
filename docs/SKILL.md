@@ -7,8 +7,8 @@ which bricks to create, their inputs, and their dependencies.
 Your job is to turn the user's description into a composition of the available
 bricks. You can invent scenarios that are not represented in application code:
 choose how many things to create, how they relate, and realistic inputs that
-make the whole scenario coherent. The registered bricks define the available
-operations; you supply the composition and data.
+make the whole scenario coherent. The catalog's bricks define the available
+operations you supply the composition and data.
 
 ## Discover the caller's programs
 
@@ -23,7 +23,7 @@ assume there is only one wall-based program.
 3. Check candidate programs with their documented invocation and `--help`, then
    fetch each relevant program's `catalog`. Preserve required configuration,
    such as database paths or environment variables, as part of the invocation.
-4. Choose the program whose catalog and capabilities fit the requested task.
+4. Choose the program whose catalog and masons fit the requested task.
    If the destination or choice remains ambiguous, ask the user. If no program
    can be found, ask for its invocation rather than substituting wall's demo.
 
@@ -34,7 +34,7 @@ lint, and run. Keep different programs' catalogs separate.
 
 For example, wall's own repository exposes both `wall` (an in-memory demo) and
 `wall-graphula` (SQLite-backed entity generation and replay). Other repositories
-will expose their own programs and capabilities.
+will expose their own programs and masons.
 
 ## Read the catalog
 
@@ -78,6 +78,7 @@ with the fields and slots shown; adapt it to the actual catalog:
 
 ```json
 {
+  "formatVersion": 1,
   "name": "music-magazine",
   "laid": [
     {
@@ -106,6 +107,7 @@ with the fields and slots shown; adapt it to the actual catalog:
 - Every dependency must refer to an earlier entry with the required output type.
   Order the entries yourself; loading does not sort them.
 - A single-reference slot takes an id; a list slot takes an array of ids.
+- `formatVersion` is optional and must be `1` when present.
 - To share an entity, refer to the same id from multiple entries. Repeated
   entries are separate creation attempts, even when their inputs match.
 - Generate realistic input values from the descriptions and the user's intent.
@@ -121,7 +123,7 @@ Haskell code.
    Fix unknown bricks, input decoding errors, input validation rejections,
    duplicate unique keys, dependency slots, types, arity, and ordering until it
    passes. Lint does not execute the bricks or prove that dependency validation
-   or capabilities will succeed at run time.
+   or the program's masons will succeed at run time.
 2. When execution is part of the user's request, run `CLI run PLAN`.
    On success it prints `ok`. After an execution attempt that returns normally
    through wall's runner, it writes `NAME.runlog.json` (the plan file name without `.wall.json`) with successful
@@ -141,18 +143,20 @@ reports a duplicate unique key and names the earlier entry.
 The reported error identifies the failing entry. Execution stops, and the CLI
 also writes `NAME.partial.wall.json` containing the successful entries.
 
-Read the error and run log before deciding what to change. Earlier effects are
-not rolled back, and a failing capability may itself have performed effects.
-The partial plan is a record of successful work, not a checkpoint that automatically
-skips those entries on replay.
+A brick failure is a plain message string; validation failures are a list of
+messages. A missing or mismatched mason is reported with `"kind": "mason"`.
+Read the error and run log before deciding what to change. Earlier effects
+are not necessarily rolled back, and a failing mason may itself have performed
+effects. The partial plan is a record of successful work, not a checkpoint that
+automatically skips those entries on replay.
 
 Do not blindly rerun a corrected plan against the same state. Establish
-whether the program uses fresh state for each invocation, whether its capabilities
+whether the program uses fresh state for each invocation, whether its masons
 support reuse, or whether the caller needs to provide a fresh destination or
 reset the state. Ask when the recovery choice is unclear. Replaying executes
-the capabilities again.
+the masons again.
 
-Exceptions thrown by capabilities propagate and may prevent a new log or partial plan
+Exceptions thrown by masons propagate and may prevent a new log or partial plan
 from being written. Do not treat an existing file from an earlier invocation as
 evidence that the latest attempt succeeded.
 

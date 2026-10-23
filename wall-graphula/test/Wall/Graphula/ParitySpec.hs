@@ -19,12 +19,13 @@ outcomeOf run = either Just (const Nothing) (graphulaOutcome run)
 laidKeys :: GraphulaRun a -> [BrickKey]
 laidKeys = map laidBrick . planLaid . graphulaPlan
 
-sharedSchool :: GraphulaT IO (Placed Student)
+sharedSchool :: GraphulaT s IO (Outputs s ())
 sharedSchool = do
   first <- node buildSchool () (edit (\school -> school {schoolName = "The Archives"}))
   _ <- node buildTeacher (placedReference first) mempty
   second <- node buildSchool () (edit (\school -> school {schoolName = "The Archives"}))
-  node buildStudent (placedReference second) mempty
+  _ <- node buildStudent (placedReference second) mempty
+  pure noOutput
 
 spec :: Spec
 spec = do
@@ -49,7 +50,7 @@ spec = do
         case (graphulaOutcome run, graphulaLayout run) of
           (Right key, Just layout) ->
             withSqliteCapabilities migrateAll $ \_ capabilities -> do
-              replayed <- runLayout entityBricks capabilities layout
+              replayed <- runLayout universityRegistry (entityMasons capabilities) layout
               fmap fst replayed `shouldBe` Right key
           _ -> expectationFailure "expected a successful run with a layout"
 
@@ -77,7 +78,7 @@ spec = do
         0
         ( do
             _ <- nodeKeyed buildSchool (toSqlKey 1) () (edit (\school -> school {schoolName = "The Archives"}))
-            nodeKeyed buildSchool (toSqlKey 1) () (edit (\school -> school {schoolName = "The Medica"}))
+            noOutput <$ nodeKeyed buildSchool (toSqlKey 1) () (edit (\school -> school {schoolName = "The Medica"}))
         )
       $ \backend run -> do
         outcomeOf run `shouldBe` Just (GenerationFailureMaxAttemptsToInsert (typeRep (Proxy @School)))
@@ -85,7 +86,7 @@ spec = do
         length <$> selectRows @School backend `shouldReturn` 1
 
     it "fails constraints that nothing satisfies" $
-      runGenerated 0 (node buildSchool () (constrain (const False))) $ \_ run -> do
+      runGenerated 0 (noOutput <$ node buildSchool () (constrain (const False))) $ \_ run -> do
         outcomeOf run `shouldBe` Just (GenerationFailureMaxAttemptsToConstrain (typeRep (Proxy @School)))
         laidKeys run `shouldBe` []
 
@@ -94,7 +95,7 @@ spec = do
         0
         ( do
             _ <- node buildSchool () (edit (\school -> school {schoolName = "The Archives"}))
-            node buildSchool () (edit (\school -> school {schoolName = "The Archives"}))
+            noOutput <$ node buildSchool () (edit (\school -> school {schoolName = "The Archives"}))
         )
       $ \_ run ->
         outcomeOf run `shouldBe` Just (GenerationFailureMaxAttemptsToInsert (typeRep (Proxy @School)))
@@ -103,7 +104,7 @@ spec = do
       $ runGeneratedWith
         (\config -> config {graphulaMaxConstrainAttempts = 1})
         0
-        (node buildSchool () (constrain (const False)))
+        (noOutput <$ node buildSchool () (constrain (const False)))
       $ \_ run -> outcomeOf run `shouldSatisfy` (/= Nothing)
 
   describe "retry loops" $ do
@@ -129,12 +130,13 @@ spec = do
         0
         ( do
             school <- node buildSchool () mempty
-            node
-              buildTeacher
-              (placedReference school)
-              ( edit (\t -> t {teacherInputName = teacherInputName t <> "!"})
-                  <> edit (\t -> t {teacherInputName = "Kilvin"})
-              )
+            noOutput
+              <$ node
+                buildTeacher
+                (placedReference school)
+                ( edit (\t -> t {teacherInputName = teacherInputName t <> "!"})
+                    <> edit (\t -> t {teacherInputName = "Kilvin"})
+                )
         )
       $ \backend _ ->
         map (teacherName . entityVal) <$> selectRows @Teacher backend `shouldReturn` ["Kilvin!"]
@@ -142,10 +144,11 @@ spec = do
     it "retries until a constraint holds"
       $ runGenerated
         0
-        ( node
-            buildSchool
-            ()
-            (constrain (\school -> T.length (schoolName school) > 3))
+        ( noOutput
+            <$ node
+              buildSchool
+              ()
+              (constrain (\school -> T.length (schoolName school) > 3))
         )
       $ \backend run -> do
         outcomeOf run `shouldBe` Nothing
@@ -167,7 +170,7 @@ spec = do
         0
         ( do
             _ <- node buildSchool () mempty
-            node buildSchool () (constrain (const False))
+            noOutput <$ node buildSchool () (constrain (const False))
         )
       $ \_ run -> do
         length (runLogRecords (graphulaLog run)) `shouldBe` 1

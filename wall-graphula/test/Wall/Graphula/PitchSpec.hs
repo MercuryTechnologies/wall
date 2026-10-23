@@ -18,7 +18,7 @@ spec = describe "the pitch" $ do
       case roundtrip (graphulaPlan run) of
         Left problem -> expectationFailure problem
         Right fixtures -> do
-          either show (const "ok") (loadPlan entityBricks fixtures)
+          either show (const "ok") (loadPlan universityRegistry fixtures)
             `shouldBe` "ok"
           replay fixtures $ \replayed report -> do
             runLogFailure (reportLog report) `shouldBe` Nothing

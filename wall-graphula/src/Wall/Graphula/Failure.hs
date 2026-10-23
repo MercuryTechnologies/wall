@@ -1,3 +1,4 @@
+-- | Failures reported by a generation run.
 module Wall.Graphula.Failure (
   GenerationFailure (..),
 ) where
@@ -9,11 +10,16 @@ import Data.Text qualified as T
 import Data.Typeable (TypeRep)
 import Wall (DependencyError, OutputsProblem, describeOutputsProblem)
 
+-- | Why a run stopped; returned in the result rather than thrown.
 data GenerationFailure
-  = GenerationFailureMaxAttemptsToConstrain TypeRep
-  | GenerationFailureMaxAttemptsToInsert TypeRep
-  | GenerationFailureDependencies TypeRep DependencyError
-  | GenerationFailureOutputs (NonEmpty OutputsProblem)
+  = -- | No generated input satisfied the constraints within the attempt limit.
+    GenerationFailureMaxAttemptsToConstrain TypeRep
+  | -- | Every insert attempt failed.
+    GenerationFailureMaxAttemptsToInsert TypeRep
+  | -- | The entity's dependencies could not be resolved.
+    GenerationFailureDependencies TypeRep DependencyError
+  | -- | The program's outputs could not be read back.
+    GenerationFailureOutputs (NonEmpty OutputsProblem)
   deriving stock (Eq)
 
 instance Show GenerationFailure where

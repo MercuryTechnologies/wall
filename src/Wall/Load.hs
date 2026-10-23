@@ -1,70 +1,120 @@
+{-# LANGUAGE RoleAnnotations #-}
+
+-- | Validates plans against a registry without running any masons.
 module Wall.Load (
-  Loaded (..),
+  Loaded,
+  LoadedBrick (..),
+  LoadFailure (..),
+  loadedPlan,
+  loadedBricks,
+  loadedOutputs,
+  load,
   loadPlan,
   validatePlan,
   checkOutputs,
+  describeLoadFailure,
 ) where
 
-import Data.Aeson (FromJSON (..), Result (..), ToJSON, encode, fromJSON)
+import Data.Aeson (FromJSON (..), Result (..), ToJSON, fromJSON)
 import Data.Foldable (for_)
 import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Lazy qualified as TL
-import Data.Text.Lazy.Encoding qualified as TLE
 import Data.Typeable (Typeable)
 import Type.Reflection (SomeTypeRep)
 
 import Wall.Brick (Brick (..), BrickKey (..), UniqueKey, uniquePartsText, uniquesFor)
-import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..))
-import Wall.Layout (Outputs, OutputsProblem (..), outputsRoots)
+import Wall.Dependencies (Bond (..), BrickId (..), HasDependencies, Slot (..), SlotArity (..), Unscoped)
+import Wall.Layout (Layout (..), OutputRoot (..), Outputs, OutputsProblem (..), describeOutputsProblem, noOutput, outputsRoots, unscopeOutputs)
 import Wall.Plan (Laid (..), Plan (..))
-import Wall.Registry (BrickRegistry (..), Capability, SomeBrick (..), brickDependencyFields, typeName)
+import Wall.Registry (Registry, SomeBrick (..), brickDependencyFields, describeRegistryProblem, registryLookup, registryProblems, someBrickOutputRep, typeName)
 import Wall.Validation (Validation (..), failure, getValidation, valid, validates)
 
-data Loaded env
-  = forall i d e c o.
+-- | A validated plan entry with its decoded input and resolved dependencies.
+data LoadedBrick
+  = forall i d o.
   ( Typeable i
+  , Typeable d
   , Typeable o
   , ToJSON i
   , FromJSON i
   , ToJSON o
-  , ToJSON e
   , HasDependencies d
   ) =>
-  Loaded
+  LoadedBrick
   { loadedId :: Text
-  , loadedBrick :: Brick i d e c o
+  , loadedBrick :: Brick i d o
   , loadedInput :: i
   , loadedDependencies :: Map Text (Bond BrickId)
-  , loadedCapability :: Capability env c
   }
 
-loadPlan :: BrickRegistry env -> Plan -> Either (NonEmpty Text) [Loaded env]
-loadPlan registry = getValidation . validatePlan registry
+{- | A plan that passed validation.
+It runs only with masons for the same @app@ and can be run repeatedly.
+-}
+data Loaded app a = Loaded
+  { loadedPlan :: Plan
+  -- ^ The plan that was loaded.
+  , loadedBricks :: [LoadedBrick]
+  -- ^ Validated entries in execution order.
+  , loadedOutputs :: Outputs Unscoped a
+  -- ^ The typed values a run returns.
+  }
 
-validatePlan :: BrickRegistry env -> Plan -> Validation (NonEmpty Text) [Loaded env]
-validatePlan registry plan = case getValidation entries of
-  Left errors -> Validation (Left errors)
-  Right loadeds -> loadeds <$ for_ (duplicateUniqueKeys loadeds) failure
+type role Loaded nominal representational
+
+-- | Why a plan or layout did not load.
+data LoadFailure
+  = -- | The registry or plan is invalid.
+    LoadInvalid (NonEmpty Text)
+  | -- | The plan is valid but the requested outputs do not match it.
+    LoadOutputsMismatch (NonEmpty OutputsProblem)
+  deriving stock (Show, Eq)
+
+-- | Renders each load error as text.
+describeLoadFailure :: LoadFailure -> NonEmpty Text
+describeLoadFailure = \case
+  LoadInvalid errors -> errors
+  LoadOutputsMismatch problems -> fmap describeOutputsProblem problems
+
+-- | Loads a layout's plan and also checks its outputs against the plan.
+load :: Registry app -> Layout a -> Either LoadFailure (Loaded app a)
+load registry (Layout plan outputs) = loadWith registry plan outputs
+
+-- | Validates a plan against a registry without running masons.
+loadPlan :: Registry app -> Plan -> Either (NonEmpty Text) (Loaded app ())
+loadPlan registry plan = case loadWith registry plan noOutput of
+  Left (LoadInvalid errors) -> Left errors
+  Left (LoadOutputsMismatch problems) -> Left (fmap describeOutputsProblem problems)
+  Right loaded -> Right loaded
+
+loadWith :: Registry app -> Plan -> Outputs s a -> Either LoadFailure (Loaded app a)
+loadWith registry plan outputs = do
+  entries <- either (Left . LoadInvalid) Right (getValidation (validatePlan registry plan))
+  either (Left . LoadOutputsMismatch) Right (checkOutputs registry plan outputs)
+  pure Loaded {loadedPlan = plan, loadedBricks = entries, loadedOutputs = unscopeOutputs outputs}
+
+-- | Checks the registry, then brick keys, inputs, ids, unique keys, dependency slots, types and ordering, and each brick's input validation.
+validatePlan :: Registry app -> Plan -> Validation (NonEmpty Text) [LoadedBrick]
+validatePlan registry plan = case registryProblems registry of
+  problem : problems -> Validation (Left (fmap describeRegistryProblem (problem :| problems)))
+  [] -> case getValidation entries of
+    Left errors -> Validation (Left errors)
+    Right loadeds -> loadeds <$ for_ (duplicateUniqueKeys loadeds) failure
   where
     entries =
-      (\_ _ checked -> checked)
+      (\_ checked -> checked)
         <$> traverse
           (\identifier -> failure ("laid " <> identifier <> ": duplicate brick id"))
           repeatedIds
         <*> traverse
-          (\rootId -> failure ("roots: unknown brick id " <> rootId))
-          unknownRoots
-        <*> traverse
           (checkLaid registry outputReps positions)
           (zip [0 :: Int ..] laids)
     laids = planLaid plan
-    unknownRoots = filter (`notElem` map laidId laids) (planRoots plan)
     repeatedIds =
       map
         fst
@@ -72,19 +122,24 @@ validatePlan registry plan = case getValidation entries of
             (\(_, count) -> count > 1)
             (Map.toList (Map.fromListWith (+) (map (\laid -> (laidId laid, 1 :: Int)) laids)))
         )
-    outputReps =
-      Map.fromList
-        ( mapMaybe
-            ( \laid -> case Map.lookup (laidBrick laid) (registryBricks registry) of
-                Just (SomeBrick _ _ outputRep _) -> Just (laidId laid, outputRep)
-                Nothing -> Nothing
-            )
-            laids
-        )
+    outputReps = outputRepsOf registry plan
     positions =
       Map.fromList (zip (map laidId laids) [0 :: Int ..])
 
-duplicateUniqueKeys :: [Loaded env] -> [Text]
+outputRepsOf :: Registry app -> Plan -> Map Text SomeTypeRep
+outputRepsOf registry plan =
+  Map.fromList
+    ( mapMaybe
+        ( \laid -> case Map.lookup (laidBrick laid) bricks of
+            Just entry -> Just (laidId laid, someBrickOutputRep entry)
+            Nothing -> Nothing
+        )
+        (planLaid plan)
+    )
+  where
+    bricks = registryLookup registry
+
+duplicateUniqueKeys :: [LoadedBrick] -> [Text]
 duplicateUniqueKeys =
   map problem
     . nubBy (\left right -> (collisionLater left, collisionFirst left) == (collisionLater right, collisionFirst right))
@@ -93,7 +148,7 @@ duplicateUniqueKeys =
     . Map.fromListWith (flip (<>))
     . concatMap owners
   where
-    owners Loaded {loadedId, loadedBrick, loadedInput, loadedDependencies} =
+    owners LoadedBrick {loadedId, loadedBrick, loadedInput, loadedDependencies} =
       case uniquesFor loadedBrick loadedInput loadedDependencies of
         Left _ -> []
         Right uniqueKeys ->
@@ -115,17 +170,17 @@ data Collision = Collision
   }
 
 checkLaid ::
-  BrickRegistry env ->
+  Registry app ->
   Map Text SomeTypeRep ->
   Map Text Int ->
   (Int, Laid) ->
-  Validation (NonEmpty Text) (Loaded env)
+  Validation (NonEmpty Text) LoadedBrick
 checkLaid registry outputReps positions (index, laid) =
-  case Map.lookup (laidBrick laid) (registryBricks registry) of
+  case Map.lookup (laidBrick laid) (registryLookup registry) of
     Nothing ->
       failure
         ("laid " <> laidId laid <> ": unknown brick " <> brickKeyText (laidBrick laid))
-    Just (SomeBrick brick _example _outputRep capability) ->
+    Just (SomeBrick brick) ->
       let input = validates $ case fromJSON (laidInputs laid) of
             Error err ->
               Left ("laid " <> laidId laid <> ": invalid inputs: " <> T.pack err)
@@ -148,12 +203,11 @@ checkLaid registry outputReps positions (index, laid) =
               (checkEdge index (laidId laid) expected outputReps positions)
               provided
        in ( \parsedInput () checkedBonds ->
-              Loaded
+              LoadedBrick
                 { loadedId = laidId laid
                 , loadedBrick = brick
                 , loadedInput = parsedInput
                 , loadedDependencies = checkedBonds
-                , loadedCapability = capability
                 }
           )
             <$> checkedInput
@@ -215,26 +269,18 @@ checkLaid registry outputReps positions (index, laid) =
                     _ -> valid
               | otherwise = valid
 
-compactInputErrors :: (ToJSON e) => NonEmpty e -> Text
-compactInputErrors = TL.toStrict . TLE.decodeUtf8 . encode
+compactInputErrors :: NonEmpty Text -> Text
+compactInputErrors = T.intercalate "; " . NE.toList
 
-checkOutputs :: BrickRegistry env -> Plan -> Outputs t -> Either (NonEmpty OutputsProblem) ()
+-- | Checks that each output brick is in the plan and of the expected type.
+checkOutputs :: Registry app -> Plan -> Outputs s t -> Either (NonEmpty OutputsProblem) ()
 checkOutputs registry plan outputs = case concatMap problem (outputsRoots outputs) of
   [] -> Right ()
   first : rest -> Left (first :| rest)
   where
-    reps =
-      Map.fromList
-        ( mapMaybe
-            ( \laid -> case Map.lookup (laidBrick laid) (registryBricks registry) of
-                Just (SomeBrick _ _ outputRep _) -> Just (laidId laid, outputRep)
-                Nothing -> Nothing
-            )
-            (planLaid plan)
-        )
-    known = map laidId (planLaid plan)
-    problem (identifier, expected)
-      | identifier `notElem` known = [OutputsUnknownRoot identifier]
-      | otherwise = case Map.lookup identifier reps of
-          Just actual | actual /= expected -> [OutputsTypeMismatch identifier expected actual]
-          _ -> []
+    reps = outputRepsOf registry plan
+    problem OutputRoot {outputRootBrick, outputRootRep} = case Map.lookup (brickIdText outputRootBrick) reps of
+      Nothing -> [OutputsUnknownBrick outputRootBrick]
+      Just actual
+        | actual /= outputRootRep -> [OutputsTypeMismatch outputRootBrick outputRootRep actual]
+        | otherwise -> []
