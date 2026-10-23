@@ -12,44 +12,47 @@ import Wall
 import Wall.Graphula
 import Wall.Graphula.Support (planOf, runWall)
 
-university :: Wall (BrickReference EnrollmentId)
+university :: Wall s (BrickReference s EnrollmentId)
 university = do
-  school <- lay (nodeBrick buildSchool) (School "The University") ()
-  teacher <- lay (nodeBrick buildTeacher) (TeacherInput "Kilvin") school
+  school <- lay schoolBrick (School "The University") ()
+  teacher <- lay teacherBrick (TeacherInput "Kilvin") school
   course <-
     lay
-      (nodeBrick buildCourse)
+      courseBrick
       (CourseInput "Artificery")
-      (school, teacher)
-  student <- lay (nodeBrick buildStudent) (StudentInput "Kvothe") school
-  lay (nodeBrick buildEnrollment) EnrollmentInput (student, course)
+      (CourseReferences school teacher)
+  student <- lay studentBrick (StudentInput "Kvothe") school
+  lay enrollmentBrick EnrollmentInput (EnrollmentReferences student course)
 
-keyedTwice :: Wall (BrickReference SchoolId)
+keyedTwice :: Wall s (Outputs s ())
 keyedTwice = do
-  _ <- lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
-  lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Medica")) ()
+  _ <- lay schoolKeyedBrick (Keyed (toSqlKey 7) (School "The Arcanum")) ()
+  noOutput <$ lay schoolKeyedBrick (Keyed (toSqlKey 7) (School "The Medica")) ()
 
-keyedIdentical :: Wall (BrickReference SchoolId)
+keyedIdentical :: Wall s (Outputs s ())
 keyedIdentical = do
-  _ <- lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
-  lay (keyedNodeBrick buildSchool) (Keyed (toSqlKey 7) (School "The Arcanum")) ()
+  _ <- lay schoolKeyedBrick (Keyed (toSqlKey 7) (School "The Arcanum")) ()
+  noOutput <$ lay schoolKeyedBrick (Keyed (toSqlKey 7) (School "The Arcanum")) ()
 
-twoSchools :: Wall (BrickReference SchoolId)
+twoSchools :: Wall s (Outputs s ())
 twoSchools = do
-  _ <- lay (nodeBrick buildSchool) (School "The Archives") ()
-  lay (nodeBrick buildSchool) (School "The Archives") ()
+  _ <- lay schoolBrick (School "The Archives") ()
+  noOutput <$ lay schoolBrick (School "The Archives") ()
 
 spec :: Spec
 spec = do
   describe "entity bricks" $ do
+    it "describes every brick" $
+      registryProblems universityRegistry `shouldBe` []
+
     it "registers a default brick per entity and a keyed School" $
-      map catalogEntryBrick (catalogBricks (catalogOf entityBricks))
+      map catalogEntryBrick (catalogBricks (catalogOf universityRegistry))
         `shouldBe` map
           BrickKey
           ["course", "enrollment", "school", "school-keyed", "student", "teacher"]
 
     it "renders key-typed slots and outputs unambiguously" $ do
-      let entries = catalogBricks (catalogOf entityBricks)
+      let entries = catalogBricks (catalogOf universityRegistry)
           entry brick = find ((== brick) . catalogEntryBrick) entries
       fmap (Map.lookup "school" . catalogEntryDependencies) (entry (BrickKey "teacher"))
         `shouldBe` Just (Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.School")
@@ -57,12 +60,12 @@ spec = do
         `shouldBe` Just "Database.Persist.Class.PersistEntity.Key Wall.Graphula.Entities.Teacher"
 
     it "keeps foreign keys out of a brick's inputs" $ do
-      let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (planLaid (planOf "test" university))
+      let laidTeacher = find ((== BrickKey "teacher") . laidBrick) (planLaid (planOf "test" (noOutput <$ university)))
       fmap laidInputs laidTeacher `shouldBe` Just (object ["name" .= ("Kilvin" :: Text)])
       fmap (Map.keys . laidDependencies) laidTeacher `shouldBe` Just ["school"]
 
     it "lays the school graph into sqlite" $
-      runWall university $ \backend report -> do
+      runWall (noOutput <$ university) $ \backend report -> do
         runLogFailure (reportLog report) `shouldBe` Nothing
         length (runLogRecords (reportLog report)) `shouldBe` 5
         schools <- selectRows @School backend

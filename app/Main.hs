@@ -3,7 +3,7 @@ module Main (main) where
 import Data.IORef (newIORef)
 
 import Wall (wallMain)
-import Wall.Fixture (emptyWorld, exampleBricks, fixtureCapabilities)
+import Wall.Fixture (demoRegistry, emptyWorld, worldBackend)
 
 main :: IO ()
-main = wallMain exampleBricks (\use -> newIORef emptyWorld >>= use . fixtureCapabilities)
+main = wallMain demoRegistry (\use -> newIORef emptyWorld >>= use . worldBackend)

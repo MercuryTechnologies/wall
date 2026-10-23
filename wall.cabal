@@ -5,7 +5,7 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           wall
-version:        0.4.0
+version:        0.5.0
 build-type:     Simple
 
 library
@@ -14,9 +14,11 @@ library
       Wall.Brick
       Wall.Cli
       Wall.Dependencies
+      Wall.Internal
       Wall.Json
       Wall.Layout
       Wall.Load
+      Wall.Masons
       Wall.Mermaid
       Wall.Plan
       Wall.Registry
@@ -96,9 +98,16 @@ test-suite wall-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Wall.ComposeSpec
       Wall.DependenciesSpec
       Wall.Fixture
       Wall.Fixture.Billing
+      Wall.Fixture.Colliding
+      Wall.Fixture.Company
+      Wall.Fixture.Conflict
+      Wall.Fixture.Receipt
+      Wall.Fixture.ReceiptTest
+      Wall.Fixture.Split
       Wall.LayoutSpec
       Wall.LoadSpec
       Wall.MermaidSpec
@@ -106,6 +115,8 @@ test-suite wall-test
       Wall.RegistrySpec
       Wall.RunLogSpec
       Wall.RunnerSpec
+      Wall.Team.InvoicingSpec
+      Wall.Team.ReceiptSpec
       Wall.TemplateSpec
       Paths_wall
   hs-source-dirs:

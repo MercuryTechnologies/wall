@@ -1,3 +1,4 @@
+-- | A small university graph demonstrating a graphula program.
 module Wall.Graphula.Simple (
   simpleGraph,
   tableRows,
@@ -12,16 +13,18 @@ import Wall.Graphula.Monad
 import Wall.Graphula.Options
 import Wall.Graphula.Sqlite (selectRows)
 
-simpleGraph :: (Monad m) => GraphulaT m (Outputs (Key Enrollment))
+-- | Generates a school, teacher, course, two students and an enrollment; outputs the enrollment key as @enrollment@.
+simpleGraph :: (Monad m) => GraphulaT s m (Outputs s (Key Enrollment))
 simpleGraph = do
   school <- node buildSchool () (edit (\school -> school {schoolName = "The University"}))
   teacher <- node buildTeacher (placedReference school) mempty
-  course <- node buildCourse (placedReference school, placedReference teacher) mempty
+  course <- node buildCourse (CourseReferences (placedReference school) (placedReference teacher)) mempty
   student <- node buildStudent (placedReference school) mempty
   _ <- node buildStudent (placedReference school) mempty
-  enrollment <- node buildEnrollment (placedReference student, placedReference course) mempty
+  enrollment <- node buildEnrollment (EnrollmentReferences (placedReference student) (placedReference course)) mempty
   pure (placedOutput enrollment)
 
+-- | Dumps every row of each university table as JSON.
 tableRows :: SqlBackend -> IO Value
 tableRows backend = do
   schools <- selectRows @School backend

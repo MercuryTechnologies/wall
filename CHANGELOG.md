@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Bricks no longer carry their implementation or an error type
+- `deriveRegistry "Name" ['brick]` generates a record which carries the implementation
+
 ## 0.4.0
 
 - Naming: layout becomes plan. A plan is the JSON serializable part of a layout.

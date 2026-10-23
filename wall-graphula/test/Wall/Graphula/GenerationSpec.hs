@@ -8,7 +8,7 @@ import Wall
 import Wall.Graphula
 import Wall.Graphula.Support (planOf, runWall)
 
-university :: Int -> Wall (BrickReference EnrollmentId)
+university :: Int -> Wall s (BrickReference s EnrollmentId)
 university seed = do
   school <-
     layEdited
@@ -28,8 +28,8 @@ university seed = do
       (seed + 2)
       (\p -> p {studentInputName = "Kvothe"})
       school
-  course <- layGenerated (nodeBrick buildCourse) (seed + 3) (school, teacher)
-  layGenerated (nodeBrick buildEnrollment) (seed + 4) (student, course)
+  course <- layGenerated (nodeBrick buildCourse) (seed + 3) (CourseReferences school teacher)
+  layGenerated (nodeBrick buildEnrollment) (seed + 4) (EnrollmentReferences student course)
 
 courseInputs :: Int -> [Value]
 courseInputs seed =
@@ -37,20 +37,20 @@ courseInputs seed =
     laidInputs
     ( filter
         ((== BrickKey "course") . laidBrick)
-        (planLaid (planOf "seeded" (university seed)))
+        (planLaid (planOf "seeded" (noOutput <$ university seed)))
     )
 
 spec :: Spec
 spec = do
   describe "generated walls" $ do
     it "reproduces the same inputs for the same seed" $
-      planOf "seeded" (university 7) `shouldBe` planOf "seeded" (university 7)
+      planOf "seeded" (noOutput <$ university 7) `shouldBe` planOf "seeded" (noOutput <$ university 7)
 
     it "draws different inputs for different seeds" $
       courseInputs 0 `shouldNotBe` courseInputs 5
 
     it "runs a generated wall, with edits applied over generated bases" $
-      runWall (university 0) $ \backend report -> do
+      runWall (noOutput <$ university 0) $ \backend report -> do
         runLogFailure (reportLog report) `shouldBe` Nothing
         length (runLogRecords (reportLog report)) `shouldBe` 5
         teachers <- selectRows @Teacher backend

@@ -16,24 +16,25 @@ import Wall.Fixture
 
 spec :: Spec
 spec = do
-  let plan = planOf "the-wall" seedPost
+  let plan = planOf "the-wall" (noOutput <$ seedPost)
       echoed = planOf "the-wall" $ do
         seeded <- seedTeam
         _ <- welcome seeded
-        lay
-          post
-          (PostInput "Another Brick in the Wall, Part II" "Teacher, leave them kids alone")
-          (seededAdmin seeded, seededTeam seeded)
+        noOutput
+          <$ lay
+            post
+            (PostInput "Another Brick in the Wall, Part II" "Teacher, leave them kids alone")
+            (PostReferences (seededAdmin seeded) (seededTeam seeded))
       execute candidate = do
         world <- newIORef emptyWorld
-        report <- runPlan exampleBricks (fixtureCapabilities world) candidate noOutput
+        report <- runPlan demoRegistry (demoMasons (worldMasons world)) candidate
         pure (world, report)
   describe "runPlan" $ do
     it "outside the wall: a successful run logs every brick with its provenance" $ do
       (_, report) <- execute plan
       case report of
         Left failure -> expectationFailure (show failure)
-        Right ((), RunReport {reportLog, reportPartial}) -> do
+        Right (RunReport {reportLog, reportPartial}) -> do
           runLogPlan reportLog `shouldBe` "the-wall"
           runLogFailure reportLog `shouldBe` Nothing
           reportPartial `shouldBe` Nothing
@@ -61,7 +62,7 @@ spec = do
               ( RunError
                   "b4"
                   (BrickKey "post")
-                  (RunCauseBrick (toJSON DuplicatePost))
+                  (RunCauseBrick (postFailure DuplicatePost))
               )
           map recordId (runLogRecords reportLog) `shouldBe` ["b0", "b1", "b2", "b3"]
           fmap (map laidId . planLaid) reportPartial `shouldBe` Just ["b0", "b1", "b2", "b3"]
@@ -97,7 +98,7 @@ spec = do
       withFiles $ \layoutFile paths -> do
         BL.writeFile layoutFile (encode plan)
         world <- newIORef emptyWorld
-        succeeded <- runCommand exampleBricks (fixtureCapabilities world) layoutFile paths
+        succeeded <- runCommand demoRegistry (worldBackend world) layoutFile paths
         succeeded `shouldBe` True
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4
@@ -107,7 +108,7 @@ spec = do
       withFiles $ \layoutFile paths -> do
         BL.writeFile layoutFile (encode echoed)
         world <- newIORef emptyWorld
-        succeeded <- runCommand exampleBricks (fixtureCapabilities world) layoutFile paths
+        succeeded <- runCommand demoRegistry (worldBackend world) layoutFile paths
         succeeded `shouldBe` False
         logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4

@@ -1,3 +1,4 @@
+-- | What an entity needs to be inserted through SQL.
 module Wall.Graphula.Entity (
   SqlEntity,
   EntityCapabilities (..),
@@ -10,6 +11,7 @@ import Data.Typeable (Typeable)
 import Database.Persist (Key, PersistEntity, PersistEntityBackend, SafeToInsert)
 import Database.Persist.Sql (SqlBackend, ToBackendKey)
 
+-- | Constraint for entities that can be inserted, keyed and serialised by graphula.
 type SqlEntity a =
   ( PersistEntity a
   , PersistEntityBackend a ~ SqlBackend
@@ -19,11 +21,15 @@ type SqlEntity a =
   , Typeable a
   )
 
+-- | How to insert entities in the monad @m@.
 data EntityCapabilities m = EntityCapabilities
   { insertEntity :: forall a. (SqlEntity a) => a -> m (Either Text (Key a))
+  -- ^ Insert under a generated key; 'Left' carries the reason it failed.
   , insertKeyedEntity :: forall a. (SqlEntity a) => Key a -> a -> m (Either Text (Key a))
+  -- ^ Insert under the given key.
   }
 
+-- | An input paired with the explicit key its entity is inserted under.
 data Keyed a i = Keyed
   { keyedKey :: Key a
   , keyedValue :: i

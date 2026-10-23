@@ -1,3 +1,4 @@
+-- | Command-line interface over a registry of bricks.
 module Wall.Cli (
   wallMain,
   RunPaths (..),
@@ -22,12 +23,13 @@ import Options.Applicative hiding (Failure, Success, value)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
 
-import Wall.Layout (describeOutputsProblem, noOutput)
+import Wall.Layout (describeOutputsProblem)
 import Wall.Load (loadPlan)
+import Wall.Masons (Backend)
 import Wall.Mermaid (renderMermaid)
 import Wall.Plan (Plan)
-import Wall.Registry (BrickRegistry, catalogOf)
-import Wall.Runner (RunFailure (..), RunLog (..), RunReport (..), describeRunError, runPlan)
+import Wall.Registry (Registry, catalogOf, describeRegistryProblem, registryProblems)
+import Wall.Runner (RunFailure (..), RunLog (..), RunReport (..), describeRunError, runWith)
 import Wall.Template (spliceFill, templateOf)
 
 data Command
@@ -46,12 +48,16 @@ skillUrl = "https://gitlab.com/chiroptical/wall/-/raw/main/docs/SKILL.md"
 skillText :: T.Text
 skillText = "Fetch the current wall skill and follow it: " <> skillUrl
 
+-- | Where @run@ writes its artifacts: the run log and the partial plan left by an execution failure.
 data RunPaths = RunPaths
   { runPathsLog :: FilePath
   , runPathsPartial :: FilePath
   }
   deriving stock (Show, Eq)
 
+{- | Compute artifact paths for a plan file, with optional overrides for the log and the partial plan.
+The default is @NAME.runlog.json@ and @NAME.partial.wall.json@, where @NAME@ is the plan file name without @.wall.json@.
+-}
 runPathsFor :: FilePath -> Maybe FilePath -> Maybe FilePath -> RunPaths
 runPathsFor file logPath partialPath =
   RunPaths
@@ -65,12 +71,16 @@ runPathsFor file logPath partialPath =
       | otherwise = file
     dropSuffix suffix = take (length file - length (suffix :: String)) file
 
-runCommand :: BrickRegistry env -> env IO -> FilePath -> RunPaths -> IO Bool
-runCommand registry environment file RunPaths {runPathsLog, runPathsPartial} = do
+{- | Load and execute a plan, writing the run log (and the partial plan on a reported execution failure).
+Prints problems to standard error and returns whether the run succeeded.
+-}
+runCommand :: Registry app -> Backend app -> FilePath -> RunPaths -> IO Bool
+runCommand registry backend file RunPaths {runPathsLog, runPathsPartial} = do
   outcome <- runExceptT $ do
     raw <- liftIO (BL.readFile file)
     plan <- except (first (\err -> T.pack ("invalid plan: " ++ err) :| []) (eitherDecode raw))
-    result <- liftIO (runPlan registry environment plan noOutput)
+    loaded <- except (loadPlan registry plan)
+    result <- liftIO (runWith backend loaded)
     case result of
       Left (RunLoadFailed errors) -> throwE errors
       Left (RunOutputsMismatch problems) -> throwE (fmap describeOutputsProblem problems)
@@ -83,9 +93,22 @@ runCommand registry environment file RunPaths {runPathsLog, runPathsPartial} = d
     Left errors -> for_ errors (TIO.hPutStrLn stderr) >> pure False
     Right () -> putStrLn "ok" >> pure True
 
-wallMain :: BrickRegistry env -> (forall a. (env IO -> IO a) -> IO a) -> IO ()
-wallMain registry withEnvironment = execParser commandInfo >>= run
+{- | Expose a registry as a command-line program.
+The registry is checked first and the program refuses to start on duplicate keys or missing descriptions.
+The acquire function provides the 'Backend' for the duration of a run and is only called for @run@,
+so commands such as @catalog@ and @lint@ never open a connection.
+
+Commands: @catalog@, @lint PLAN@, @run PLAN@ (@--log FILE@, @--partial FILE@), @mermaid PLAN@,
+@template PLAN@, @splice PLAN FILL@, @graph PLAN@ and @skill@.
+-}
+wallMain :: Registry app -> (forall a. (Backend app -> IO a) -> IO a) -> IO ()
+wallMain registry withBackend = checkRegistry >> execParser commandInfo >>= run
   where
+    checkRegistry = case registryProblems registry of
+      [] -> pure ()
+      problems -> do
+        for_ problems (TIO.hPutStrLn stderr . describeRegistryProblem)
+        exitFailure
     commandInfo =
       info
         (commandParser <**> helper)
@@ -113,8 +136,8 @@ wallMain registry withEnvironment = execParser commandInfo >>= run
       CommandMermaid file -> withPlan file (TIO.putStr . renderMermaid)
       CommandRun file logPath partialPath -> do
         succeeded <-
-          withEnvironment $ \environment ->
-            runCommand registry environment file (runPathsFor file logPath partialPath)
+          withBackend $ \backend ->
+            runCommand registry backend file (runPathsFor file logPath partialPath)
         unless succeeded exitFailure
     printError message = do
       hPutStrLn stderr message

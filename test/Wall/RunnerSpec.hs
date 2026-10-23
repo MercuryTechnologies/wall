@@ -1,12 +1,11 @@
 module Wall.RunnerSpec (spec) where
 
-import Control.Monad (forM_, replicateM_, void)
-import Control.Monad.Trans.State.Strict (State, modify, runState)
-import Data.Aeson (Value (Array), eitherDecode, encode, toJSON)
-import Data.IORef (newIORef, readIORef)
+import Control.Monad (void)
+import Control.Monad.Trans.State.Strict (modify, runState)
+import Data.Aeson (eitherDecode, encode, toJSON)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TLE
@@ -15,20 +14,22 @@ import Test.Hspec
 import Wall
 import Wall.Fixture
 import Wall.Fixture.Billing qualified as Billing
+import Wall.Fixture.Colliding (billingRegistry, collidingMasons)
+import Wall.Fixture.Split
 
 spec :: Spec
 spec = do
   let runWall laids = do
         world <- newIORef emptyWorld
-        let plan = (planOf "the-wall" seedPost) {planLaid = laids}
-        case loadPlan exampleBricks plan of
+        let plan = (planOf "the-wall" (noOutput <$ seedPost)) {planLaid = laids}
+        case loadPlan demoRegistry plan of
           Left errors -> fail (show errors)
           Right loaded -> do
-            outcome <- runLoaded (fixtureCapabilities world) loaded
+            outcome <- runLoaded (demoMasons (worldMasons world)) loaded
             pure (world, outcome)
   describe "runLoaded" $ do
     it "outside the wall: runs the seed-post graph end to end" $ do
-      (world, outcome) <- runWall (planLaid (planOf "the-wall" seedPost))
+      (world, outcome) <- runWall (planLaid (planOf "the-wall" (noOutput <$ seedPost)))
       runFailure outcome `shouldBe` Nothing
       runCommitted outcome
         `shouldBe` Map.fromList
@@ -42,18 +43,20 @@ spec = do
       length (worldTeams finalWorld) `shouldBe` 1
       length (worldPosts finalWorld) `shouldBe` 1
 
-    it "encodes no error constructor as an empty array" $
-      forM_ [minBound .. maxBound :: PostError] $ \e ->
-        toJSON e `shouldNotBe` Array mempty
+    it "gives every failure a message" $
+      mapM_
+        (\e -> postFailure e `shouldSatisfy` (not . T.null))
+        [minBound .. maxBound :: PostError]
 
-    it "echoes: every laid brick reaches its capabilities, so a repeated lay hits the duplicate check" $ do
+    it "echoes: every laid brick reaches its mason, so a repeated lay hits the duplicate check" $ do
       let repeated = planOf "repeated" $ do
             seeded <- seedTeam
             _ <- welcome seeded
-            lay
-              post
-              (PostInput "Another Brick in the Wall, Part II" "We don't need no education")
-              (seededAdmin seeded, seededTeam seeded)
+            noOutput
+              <$ lay
+                post
+                (PostInput "Another Brick in the Wall, Part II" "We don't need no education")
+                (PostReferences (seededAdmin seeded) (seededTeam seeded))
       length (planLaid repeated) `shouldBe` 5
       (world, outcome) <- runWall (planLaid repeated)
       failure <-
@@ -64,39 +67,38 @@ spec = do
         `shouldBe` RunError
           "b4"
           (BrickKey "post")
-          (RunCauseBrick (toJSON DuplicatePost))
+          (RunCauseBrick (postFailure DuplicatePost))
       Map.keys (runCommitted outcome) `shouldBe` map BrickId ["b0", "b1", "b2", "b3"]
       encode failure `shouldSatisfy` \bytes ->
-        T.isInfixOf "DuplicatePost" (TL.toStrict (TLE.decodeUtf8 bytes))
+        T.isInfixOf (postFailure DuplicatePost) (TL.toStrict (TLE.decodeUtf8 bytes))
       finalWorld <- readIORef world
       length (worldUsers finalWorld) `shouldBe` 2
       length (worldPosts finalWorld) `shouldBe` 1
 
     it "the wall: the runner rejects an invalid input handed to it directly" $ do
-      let loaded =
-            Loaded
+      let entry =
+            LoadedBrick
               { loadedId = "solo"
               , loadedBrick = user
               , loadedInput = UserInput "Nick Mason" "not-an-email"
-              , loadedDependencies = Map.empty :: Map.Map Text (Bond BrickId)
-              , loadedCapability = fixtureUsers
+              , loadedDependencies = Map.empty
               }
       world <- newIORef emptyWorld
-      outcome <- runLoaded (fixtureCapabilities world) [loaded]
+      outcome <- runLoadedBricks (demoMasons (worldMasons world)) [entry]
       runFailure outcome
         `shouldBe` Just
           ( RunError
               "solo"
               (BrickKey "user")
-              (RunCauseValidation (toJSON (InvalidEmail "not-an-email") :| []))
+              (RunCauseValidation (userFailure (InvalidEmail "not-an-email") :| []))
           )
 
     it "don't leave me now: passing a reference twice creates one user" $ do
       let shared = planOf "shared" $ do
             admin <- lay user (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
             member <- lay user (UserInput "David Gilmour" "david@pinkfloyd.test") ()
-            seeded <- lay team (TeamInput "Pink Floyd") (admin, member)
-            lay post (PostInput "Echoes" "Overhead the albatross") (admin, seeded)
+            seeded <- lay team (TeamInput "Pink Floyd") (TeamReferences admin member)
+            noOutput <$ lay post (PostInput "Echoes" "Overhead the albatross") (PostReferences admin seeded)
       map laidId (planLaid shared) `shouldBe` ["b0", "b1", "b2", "b3"]
       (world, outcome) <- runWall (planLaid shared)
       runFailure outcome `shouldBe` Nothing
@@ -105,7 +107,7 @@ spec = do
       length (worldPosts finalWorld) `shouldBe` 1
 
     it "set the controls: a Haskell-authored fan-in hands every member to the band" $ do
-      (world, outcome) <- runWall (planLaid (planOf "set-the-controls" seedBand))
+      (world, outcome) <- runWall (planLaid (planOf "set-the-controls" (noOutput <$ seedBand)))
       runFailure outcome `shouldBe` Nothing
       finalWorld <- readIORef world
       worldBands finalWorld
@@ -114,10 +116,10 @@ spec = do
     it "wish you were here: a JSON-authored fan-in runs the same as the Haskell one" $ do
       world <- newIORef emptyWorld
       plan <- either fail pure (eitherDecode seedBandJson)
-      report <- runPlan exampleBricks (fixtureCapabilities world) plan noOutput
+      report <- runPlan demoRegistry (demoMasons (worldMasons world)) plan
       case report of
         Left failure -> expectationFailure (show failure)
-        Right ((), RunReport {reportLog}) -> do
+        Right (RunReport {reportLog}) -> do
           runLogFailure reportLog `shouldBe` Nothing
           map recordId (runLogRecords reportLog)
             `shouldBe` ["steve", "syd", "roger", "rick", "nick", "floyd"]
@@ -125,14 +127,14 @@ spec = do
       worldBands finalWorld
         `shouldBe` [(BandInput "Pink Floyd", map UserId ["u1", "u2", "u3", "u4"])]
 
-    it "an empty list slot loads, and the brick's own validation decides" $ do
+    it "an empty list slot loads, and the mason's own check decides" $ do
       let solo = planOf "solo" $ do
             manager <- lay user (UserInput "Steve O'Rourke" "steve@pinkfloyd.test") ()
-            lay band (BandInput "Pink Floyd") (manager, [])
+            noOutput <$ lay band (BandInput "Pink Floyd") (BandReferences manager [])
       (world, outcome) <- runWall (planLaid solo)
       runFailure outcome
         `shouldBe` Just
-          (RunError "b1" (BrickKey "band") (RunCauseBrick (toJSON BandHasNoMembers)))
+          (RunError "b1" (BrickKey "band") (RunCauseBrick (bandFailure BandHasNoMembers)))
       finalWorld <- readIORef world
       worldBands finalWorld `shouldBe` []
 
@@ -142,8 +144,8 @@ spec = do
             second <- lay Billing.billingUser (Billing.BillingUserInput "pro") ()
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) first
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) second
-            pure ()
-      report <- runPlan Billing.collidingBricks Billing.collidingCapabilities aliased noOutput
+            pure noOutput
+      report <- runPlan billingRegistry collidingMasons aliased
       case report of
         Right _ -> expectationFailure "expected a brick failure"
         Left (RunBricksFailed RunReport {reportLog}) -> do
@@ -158,35 +160,34 @@ spec = do
             second <- lay Billing.billingUser (Billing.BillingUserInput "free") ()
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) first
             _ <- lay Billing.invoice (Billing.InvoiceInput 10) second
-            pure ()
-      report <- runPlan Billing.collidingBricks Billing.collidingCapabilities distinct noOutput
+            pure noOutput
+      report <- runPlan billingRegistry collidingMasons distinct
       case report of
         Left failure -> expectationFailure (show failure)
-        Right ((), RunReport {reportLog}) -> runLogFailure reportLog `shouldBe` Nothing
+        Right (RunReport {reportLog}) -> runLogFailure reportLog `shouldBe` Nothing
 
-    it "the thin ice: a brick can refuse before any capabilities mutation" $ do
+    it "the thin ice: a mason can refuse before any mutation" $ do
       let solo = planOf "solo" $ do
             only <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ()
-            _ <- lay team (TeamInput "One Man Band") (only, only)
-            pure ()
+            noOutput <$ lay team (TeamInput "One Man Band") (TeamReferences only only)
       (world, outcome) <- runWall (planLaid solo)
       runFailure outcome
         `shouldBe` Just
-          (RunError "b1" (BrickKey "team") (RunCauseBrick (toJSON TeamNeedsTwoPeople)))
+          (RunError "b1" (BrickKey "team") (RunCauseBrick (teamFailure TeamNeedsTwoPeople)))
       Map.keys (runCommitted outcome) `shouldBe` [BrickId "b0"]
       finalWorld <- readIORef world
       worldTeams finalWorld `shouldBe` []
 
     it "reuses existing users when the same layout runs twice against one world" $ do
       world <- newIORef emptyWorld
-      let plan = planOf "the-wall" seedPost
-          runOnce = runPlan exampleBricks (fixtureCapabilities world) plan noOutput
+      let plan = planOf "the-wall" (noOutput <$ seedPost)
+          runOnce = runPlan demoRegistry (demoMasons (worldMasons world)) plan
       first <- runOnce
       second <- runOnce
       case (first, second) of
-        (Right ((), firstReport), Left (RunBricksFailed secondReport)) -> do
+        (Right firstReport, Left (RunBricksFailed secondReport)) -> do
           runLogFailure (reportLog firstReport) `shouldBe` Nothing
-          runLogFailure (reportLog secondReport) `shouldBe` Just (RunError "b3" (BrickKey "post") (RunCauseBrick (toJSON DuplicatePost)))
+          runLogFailure (reportLog secondReport) `shouldBe` Just (RunError "b3" (BrickKey "post") (RunCauseBrick (postFailure DuplicatePost)))
           map recordOutput (take 2 (runLogRecords (reportLog secondReport)))
             `shouldBe` map recordOutput (take 2 (runLogRecords (reportLog firstReport)))
         _ -> expectationFailure "expected both runs to load"
@@ -197,67 +198,63 @@ spec = do
       world <- newIORef emptyWorld
       let runUser name =
             runPlan
-              exampleBricks
-              (fixtureCapabilities world)
-              (planOf "one" (lay user (UserInput name "syd@pinkfloyd.test") ()))
-              noOutput
+              demoRegistry
+              (demoMasons (worldMasons world))
+              (planOf "one" (noOutput <$ lay user (UserInput name "syd@pinkfloyd.test") ()))
       _ <- runUser "Syd Barrett"
       second <- runUser "Roger Waters"
       case second of
         Left (RunBricksFailed report) ->
           runLogFailure (reportLog report)
-            `shouldBe` Just (RunError "b0" (BrickKey "user") (RunCauseBrick (toJSON (DuplicateEmail "syd@pinkfloyd.test"))))
+            `shouldBe` Just (RunError "b0" (BrickKey "user") (RunCauseBrick (userFailure (DuplicateEmail "syd@pinkfloyd.test"))))
         other -> expectationFailure (show (void other))
 
-  describe "environment" $ do
+  describe "masons" $ do
     it "runs in a pure monad" $ do
-      let plan = planOf "pure" (lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ())
+      let plan = planOf "pure" (noOutput <$ lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ())
           (report, notes) =
             runState
-              (runPlan splitBricks splitEnvironment plan noOutput)
+              (runPlan splitRegistry splitMasonsNoted plan)
               []
       case report of
         Left failure -> expectationFailure (show failure)
-        Right ((), RunReport {reportLog}) -> runLogFailure reportLog `shouldBe` Nothing
+        Right (RunReport {reportLog}) -> runLogFailure reportLog `shouldBe` Nothing
       notes `shouldBe` ["member:syd@pinkfloyd.test"]
 
-    it "gives two bricks of one capability type separate implementations" $ do
+    it "gives two bricks sharing an input type separate implementations" $ do
       let plan = planOf "split" $ do
             _ <- lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ()
-            lay adminUser (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
+            noOutput <$ lay adminUser (UserInput "Roger Waters" "roger@pinkfloyd.test") ()
           (report, notes) =
             runState
-              (runPlan splitBricks splitEnvironment plan noOutput)
+              (runPlan splitRegistry splitMasonsNoted plan)
               []
       case report of
         Left failure -> expectationFailure (show failure)
-        Right ((), RunReport {reportLog}) -> runLogFailure reportLog `shouldBe` Nothing
+        Right (RunReport {reportLog}) -> runLogFailure reportLog `shouldBe` Nothing
       notes `shouldBe` ["member:syd@pinkfloyd.test", "admin:roger@pinkfloyd.test"]
 
-data SplitEnvironment m = SplitEnvironment
-  { splitMembers :: UserCapabilities m
-  , splitAdmins :: UserCapabilities m
-  }
-
-adminUser :: Brick UserInput () UserError UserCapabilities UserOutput
-adminUser = user {brickKey = BrickKey "admin-user"}
-
-recordingUsers :: (Monad m) => (Text -> m ()) -> UserCapabilities m
-recordingUsers note =
-  UserCapabilities
-    { findUser = const (pure Nothing)
-    , createUser = \input -> Right (UserOutput (UserId (email input))) <$ note (email input)
-    }
-
-splitEnvironment :: SplitEnvironment (State [Text])
-splitEnvironment =
-  SplitEnvironment
-    { splitMembers = recordingUsers (\identifier -> modify (<> ["member:" <> identifier]))
-    , splitAdmins = recordingUsers (\identifier -> modify (<> ["admin:" <> identifier]))
-    }
-
-splitBricks :: BrickRegistry SplitEnvironment
-splitBricks =
-  registerBrick adminUser splitAdmins (UserInput "Roger Waters" "roger@pinkfloyd.test")
-    . registerBrick user splitMembers (UserInput "Syd Barrett" "syd@pinkfloyd.test")
-    $ emptyBricks
+    it "runs one loaded plan in IO and in State" $ do
+      let plan = planOf "one" (noOutput <$ lay user (UserInput "Syd Barrett" "syd@pinkfloyd.test") ())
+      loaded <- either (fail . show) pure (loadPlan splitRegistry plan)
+      noted <- newIORef []
+      ioResult <-
+        run
+          ( splitMasons
+              ( recordingMasons
+                  (\identifier -> modifyIORef' noted (<> ["member:" <> identifier]))
+                  (\identifier -> modifyIORef' noted (<> ["admin:" <> identifier]))
+              )
+          )
+          loaded
+      let (stateResult, stateNotes) = runState (run splitMasonsNoted loaded) []
+      fmap fst ioResult `shouldBe` Right ()
+      fmap fst stateResult `shouldBe` Right ()
+      readIORef noted `shouldReturn` stateNotes
+  where
+    splitMasonsNoted =
+      splitMasons
+        ( recordingMasons
+            (\identifier -> modify (<> ["member:" <> identifier]))
+            (\identifier -> modify (<> ["admin:" <> identifier]))
+        )

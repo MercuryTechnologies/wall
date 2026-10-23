@@ -1,3 +1,4 @@
+-- | Mermaid rendering of plans.
 module Wall.Mermaid (
   renderMermaid,
 ) where
@@ -10,6 +11,7 @@ import Wall.Brick (BrickKey (..))
 import Wall.Dependencies (Bond (..))
 import Wall.Plan (Laid (..), Plan (..))
 
+-- | Render a plan as a left-to-right flowchart with an edge from each dependency to its dependent, labelled by slot.
 renderMermaid :: Plan -> Text
 renderMermaid Plan {planLaid} =
   T.unlines
