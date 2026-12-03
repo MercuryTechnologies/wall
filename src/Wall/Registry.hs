@@ -1,5 +1,4 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE RoleAnnotations #-}
 
 -- | Registries: the complete vocabulary of one application, with its catalog and type rendering.
 module Wall.Registry (

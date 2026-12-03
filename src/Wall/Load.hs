@@ -1,5 +1,3 @@
-{-# LANGUAGE RoleAnnotations #-}
-
 -- | Validates plans against a registry without running any masons.
 module Wall.Load (
   Loaded,
@@ -16,8 +14,8 @@ module Wall.Load (
 ) where
 
 import Data.Aeson (FromJSON (..), Result (..), ToJSON, fromJSON)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (for_)
-import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
@@ -142,17 +140,18 @@ outputRepsOf registry plan =
 duplicateUniqueKeys :: [LoadedBrick] -> [Text]
 duplicateUniqueKeys =
   map problem
-    . nubBy (\left right -> (collisionLater left, collisionFirst left) == (collisionLater right, collisionFirst right))
+    . nubOrdOn (\collision -> (collisionLater collision, collisionFirst collision))
     . concatMap collisions
     . Map.toList
-    . Map.fromListWith (flip (<>))
+    . Map.fromListWith (<>)
+    . reverse
     . concatMap owners
   where
     owners LoadedBrick {loadedId, loadedBrick, loadedInput, loadedDependencies} =
       case uniquesFor loadedBrick loadedInput loadedDependencies of
         Left _ -> []
         Right uniqueKeys ->
-          map (\uniqueKey -> ((brickKey loadedBrick, uniqueKey), loadedId :| [])) (nub uniqueKeys)
+          map (\uniqueKey -> ((brickKey loadedBrick, uniqueKey), loadedId :| [])) (nubOrd uniqueKeys)
     collisions ((_, uniqueKey), first :| rest) = map (\later -> Collision later first uniqueKey) rest
     problem Collision {collisionLater, collisionFirst, collisionKey} =
       "laid "

@@ -43,6 +43,7 @@ library
       OverloadedStrings
       RankNTypes
       RecordWildCards
+      RoleAnnotations
       ScopedTypeVariables
       TemplateHaskell
       TypeApplications
@@ -78,6 +79,7 @@ executable wall
       OverloadedStrings
       RankNTypes
       RecordWildCards
+      RoleAnnotations
       ScopedTypeVariables
       TemplateHaskell
       TypeApplications
@@ -134,6 +136,7 @@ test-suite wall-test
       OverloadedStrings
       RankNTypes
       RecordWildCards
+      RoleAnnotations
       ScopedTypeVariables
       TemplateHaskell
       TypeApplications

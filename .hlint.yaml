@@ -1,1 +1,55 @@
 - ignore: {name: "Use tuple-section"}
+
+# The rules below mirror the subset of Mercury's backend HLint policy that applies to Wall, so
+# Wall keeps passing it after the backend imports Wall's source.
+
+- modules:
+  - {name: [Data.ByteString], as: BS}
+  - {name: [Data.ByteString.Char8], as: BS8}
+  - {name: [Data.ByteString.Lazy], as: LBS}
+  - {name: [Data.ByteString.Lazy.Char8], as: LBS8}
+
+- functions:
+  - {name: putStrLn, within: [], message: "Write CLI output to an explicit handle, such as `stdout` or `stderr`."}
+  - {name: Data.List.nub, within: [], message: "nub is O(n^2). Use nubOrd instead (from Data.Containers.ListUtils)."}
+  - {name: Data.List.nubBy, within: [], message: "nubBy is O(n^2). Use nubOrdOn instead (from Data.Containers.ListUtils)."}
+
+# RoleAnnotations is a default extension in package.yaml.
+- extensions:
+  - default: true
+  - {name: RoleAnnotations, within: [], message: "Do not explicitly enable default extensions"}
+
+- group:
+    name: Avoid quadratic fromListWith (flip (<>))
+    imports:
+      - import Data.Map (fromListWith)
+      - import Data.Map.Strict (fromListWith)
+      - import Data.Map.Lazy (fromListWith)
+      - import Data.Map.Internal (fromListWith)
+      - import Data.HashMap.Strict (fromListWith)
+      - import Data.HashMap.Lazy (fromListWith)
+      - import Data.HashMap.Internal (fromListWith)
+      - import Data.IntMap (fromListWith)
+      - import Data.IntMap.Strict (fromListWith)
+      - import Data.IntMap.Lazy (fromListWith)
+      - import Data.IntMap.Internal (fromListWith)
+    rules:
+      - error:
+          name: Avoid quadratic fromListWith (flip (<>))
+          lhs: fromListWith (flip (<>))
+          rhs: fromListWith (<>) . reverse
+          note: &quadratic-fromListWith |
+            fromListWith folds left as `f new old`, so `flip (<>)` puts the growing
+            accumulator on the left and takes O(k^2) time per key for lists and
+            NonEmpty. Reverse the input (`fromListWith (<>) . reverse`), or drop `flip`
+            when order does not matter.
+      - error:
+          name: Avoid quadratic fromListWith (flip (<>))
+          lhs: fromListWith (flip (++))
+          rhs: fromListWith (++) . reverse
+          note: *quadratic-fromListWith
+      - error:
+          name: Avoid quadratic fromListWith (flip (<>))
+          lhs: fromListWith (flip mappend)
+          rhs: fromListWith mappend . reverse
+          note: *quadratic-fromListWith

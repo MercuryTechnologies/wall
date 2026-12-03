@@ -1,11 +1,11 @@
 module Main (main) where
 
 import Data.Aeson (encode)
-import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Text qualified as T
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure)
-import System.IO (hPutStrLn, stderr)
+import System.IO (hPutStrLn, stderr, stdout)
 import Text.Read (readMaybe)
 import Wall (Backend, ioBackend, wallMain)
 import Wall.Graphula
@@ -23,7 +23,7 @@ main = do
     ["rows"] -> do
       path <- databasePath
       withSqliteCapabilitiesAt path migrateAll $ \backend _ ->
-        tableRows backend >>= BLC.putStrLn . encode
+        tableRows backend >>= LBS8.hPutStrLn stdout . encode
     _ -> wallMain universityRegistry withBackend
 
 withCapabilities :: (EntityCapabilities IO -> IO a) -> IO a
@@ -42,7 +42,7 @@ generateWith capabilities seed = do
   run <- runGraphulaT (graphulaConfig "fixtures" seed) capabilities simpleGraph
   case graphulaOutcome run of
     Left failure -> failWith (show failure)
-    Right _ -> BLC.putStrLn (encode (graphulaPlan run))
+    Right _ -> LBS8.hPutStrLn stdout (encode (graphulaPlan run))
 
 failWith :: String -> IO a
 failWith message = hPutStrLn stderr message >> exitFailure

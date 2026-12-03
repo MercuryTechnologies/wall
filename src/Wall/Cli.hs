@@ -11,8 +11,8 @@ import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Aeson (Value, eitherDecode, encode)
 import Data.Bifunctor (first)
-import Data.ByteString.Lazy qualified as BL
-import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.ByteString.Lazy qualified as LBS
+import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Foldable (for_)
 import Data.List (isSuffixOf)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -21,7 +21,7 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Options.Applicative hiding (Failure, Success, value)
 import System.Exit (exitFailure)
-import System.IO (hPutStrLn, stderr)
+import System.IO (hPutStrLn, stderr, stdout)
 
 import Wall.Layout (describeOutputsProblem)
 import Wall.Load (loadPlan)
@@ -77,7 +77,7 @@ Prints problems to standard error and returns whether the run succeeded.
 runCommand :: Registry app -> Backend app -> FilePath -> RunPaths -> IO Bool
 runCommand registry backend file RunPaths {runPathsLog, runPathsPartial} = do
   outcome <- runExceptT $ do
-    raw <- liftIO (BL.readFile file)
+    raw <- liftIO (LBS.readFile file)
     plan <- except (first (\err -> T.pack ("invalid plan: " ++ err) :| []) (eitherDecode raw))
     loaded <- except (loadPlan registry plan)
     result <- liftIO (runWith backend loaded)
@@ -85,13 +85,13 @@ runCommand registry backend file RunPaths {runPathsLog, runPathsPartial} = do
       Left (RunLoadFailed errors) -> throwE errors
       Left (RunOutputsMismatch problems) -> throwE (fmap describeOutputsProblem problems)
       Left (RunBricksFailed RunReport {reportLog, reportPartial}) -> do
-        liftIO (BL.writeFile runPathsLog (encode reportLog))
-        liftIO (for_ reportPartial (BL.writeFile runPathsPartial . encode))
+        liftIO (LBS.writeFile runPathsLog (encode reportLog))
+        liftIO (for_ reportPartial (LBS.writeFile runPathsPartial . encode))
         throwE (maybe ("run failed" :| []) ((:| []) . describeRunError) (runLogFailure reportLog))
-      Right ((), RunReport {reportLog}) -> liftIO (BL.writeFile runPathsLog (encode reportLog))
+      Right ((), RunReport {reportLog}) -> liftIO (LBS.writeFile runPathsLog (encode reportLog))
   case outcome of
     Left errors -> for_ errors (TIO.hPutStrLn stderr) >> pure False
-    Right () -> putStrLn "ok" >> pure True
+    Right () -> TIO.hPutStrLn stdout "ok" >> pure True
 
 {- | Expose a registry as a command-line program.
 The registry is checked first and the program refuses to start on duplicate keys or missing descriptions.
@@ -114,25 +114,25 @@ wallMain registry withBackend = checkRegistry >> execParser commandInfo >>= run
         (commandParser <**> helper)
         (fullDesc <> progDesc "another brick in the wall")
     run = \case
-      CommandCatalog -> BLC.putStrLn (encode (catalogOf registry))
+      CommandCatalog -> LBS8.hPutStrLn stdout (encode (catalogOf registry))
       CommandSkill -> TIO.putStr skillText
-      CommandGraph file -> withPlan file (BLC.putStrLn . encode)
-      CommandTemplate file -> withPlan file (BLC.putStrLn . encode . templateOf)
+      CommandGraph file -> withPlan file (LBS8.hPutStrLn stdout . encode)
+      CommandTemplate file -> withPlan file (LBS8.hPutStrLn stdout . encode . templateOf)
       CommandSplice file filledFile -> withPlan file $ \plan -> do
-        filledRaw <- BL.readFile filledFile
+        filledRaw <- LBS.readFile filledFile
         case eitherDecode filledRaw :: Either String Value of
           Left err -> printError ("invalid fill file: " ++ err)
           Right filled -> case spliceFill plan filled of
             Left err -> do
               TIO.hPutStrLn stderr err
               exitFailure
-            Right spliced -> BLC.putStrLn (encode spliced)
+            Right spliced -> LBS8.hPutStrLn stdout (encode spliced)
       CommandLint file -> withPlan file $ \plan ->
         case loadPlan registry plan of
           Left errors -> do
             for_ errors (TIO.hPutStrLn stderr)
             exitFailure
-          Right _loaded -> putStrLn "ok"
+          Right _loaded -> TIO.hPutStrLn stdout "ok"
       CommandMermaid file -> withPlan file (TIO.putStr . renderMermaid)
       CommandRun file logPath partialPath -> do
         succeeded <-
@@ -144,7 +144,7 @@ wallMain registry withBackend = checkRegistry >> execParser commandInfo >>= run
       exitFailure
     withPlan :: FilePath -> (Plan -> IO ()) -> IO ()
     withPlan file continue = do
-      raw <- BL.readFile file
+      raw <- LBS.readFile file
       case eitherDecode raw of
         Left err -> printError ("invalid plan: " ++ err)
         Right plan -> continue plan

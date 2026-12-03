@@ -39,6 +39,7 @@ library
       NamedFieldPuns
       OverloadedStrings
       RankNTypes
+      RoleAnnotations
       ScopedTypeVariables
       StandaloneDeriving
       TemplateHaskell
@@ -83,6 +84,7 @@ executable wall-graphula
       NamedFieldPuns
       OverloadedStrings
       RankNTypes
+      RoleAnnotations
       ScopedTypeVariables
       StandaloneDeriving
       TemplateHaskell
@@ -135,6 +137,7 @@ test-suite wall-graphula-test
       NamedFieldPuns
       OverloadedStrings
       RankNTypes
+      RoleAnnotations
       ScopedTypeVariables
       StandaloneDeriving
       TemplateHaskell

@@ -1,5 +1,3 @@
-{-# LANGUAGE RoleAnnotations #-}
-
 -- | Plans built in Haskell, paired with typed outputs read from bricks.
 module Wall.Layout (
   Layout (..),
@@ -15,8 +13,8 @@ module Wall.Layout (
 ) where
 
 import Data.Aeson (ToJSON (..))
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.Dynamic (Dynamic, dynTypeRep, fromDynamic)
-import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -61,7 +59,7 @@ instance Functor (Outputs s) where
 instance Applicative (Outputs s) where
   pure value = Outputs [] (const (pure value))
   Outputs leftRoots leftRead <*> Outputs rightRoots rightRead =
-    Outputs (nub (leftRoots <> rightRoots)) (\found -> leftRead found <*> rightRead found)
+    Outputs (nubOrdOn (\root -> (outputRootBrick root, outputRootRep root)) (leftRoots <> rightRoots)) (\found -> leftRead found <*> rightRead found)
 
 {- | A plan built in Haskell plus the outputs to return; encodes to JSON as its plan.
 Building a layout does not run anything.

@@ -1,5 +1,3 @@
-{-# LANGUAGE RoleAnnotations #-}
-
 {- HLINT ignore "Avoid lambda using `infix`" -}
 
 -- | The graphula monad and the operations that generate and insert entities.

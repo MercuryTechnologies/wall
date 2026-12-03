@@ -24,9 +24,9 @@ module Wall.Runner (
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT, except, runExceptT, throwE, withExceptT)
 import Data.Aeson (ToJSON (..), Value (..), object, (.=))
+import Data.Containers.ListUtils (nubOrd)
 import Data.Dynamic (Dynamic, toDyn)
 import Data.Foldable (for_)
-import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict (Map)
@@ -309,7 +309,7 @@ runBrick masons state LoadedBrick {loadedId, loadedBrick, loadedInput, loadedDep
       RunCauseValidation
       (getValidation (brickInputValidation loadedBrick loadedInput))
     uniqueKeys <- orFail RunCauseDependency (uniquesFor loadedBrick loadedInput loadedDependencies)
-    let resolved = nub (map resolveKey uniqueKeys)
+    let resolved = nubOrd (map resolveKey uniqueKeys)
     for_ resolved $ \key ->
       for_ (Map.lookup (brickKey loadedBrick, key) (runnerUniques state)) $ \earlier ->
         throwE (runError (RunCauseDuplicateUnique earlier))
