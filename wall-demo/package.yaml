@@ -1,0 +1,33 @@
+name:    wall-demo
+version: "0.0.1"
+
+dependencies:
+- base >= 4.7 && < 5
+- wall
+- aeson
+- bytestring
+- text
+
+default-extensions:
+- DeriveFunctor
+- DeriveGeneric
+- DeriveTraversable
+- DerivingStrategies
+- ExistentialQuantification
+- GeneralizedNewtypeDeriving
+- ImportQualifiedPost
+- LambdaCase
+- NamedFieldPuns
+- OverloadedStrings
+- RankNTypes
+- RecordWildCards
+- RoleAnnotations
+- ScopedTypeVariables
+- TemplateHaskell
+- TypeApplications
+- TypeFamilies
+
+executables:
+  wall-demo:
+    main: Main.hs
+    source-dirs: app

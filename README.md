@@ -324,7 +324,7 @@ This generates an `AppMasons` with one field per team i.e. `masonsAccounts`,
 
 | Program | Purpose | Inspect its catalog |
 | --- | --- | --- |
-| `wall` | In-memory demo with `user`, `team`, `post`, and `band` bricks. | `nix run .#wall -- catalog` |
+| `wall-demo` | In-memory demo with `user`, `team`, `post`, and `band` bricks. | `nix run .#wall-demo -- catalog` |
 | `wall-graphula` | Generate entity graphs and replay plans against SQLite. | `nix run .#wall-graphula -- catalog` |
 
 You can use `nix run gitlab:chiroptical/wall -- catalog` to run the demo.

@@ -30,8 +30,6 @@ default-extensions:
 - TypeApplications
 - TypeFamilies
 
-# The library contains all of our application code. The executable
-# defined below is just a thin wrapper.
 library:
   source-dirs: src
 
@@ -47,14 +45,3 @@ tests:
     - hspec
     - hspec-discover
     - template-haskell
-
-executables:
-  wall:
-    main: Main.hs
-    source-dirs:
-    - app
-    - test
-    other-modules:
-    - Wall.Fixture
-    dependencies:
-    - wall

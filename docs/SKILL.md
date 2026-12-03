@@ -32,7 +32,7 @@ an installed binary. Below, `CLI` means that complete invocation, not a literal
 command. Use the selected program and configuration consistently for catalog,
 lint, and run. Keep different programs' catalogs separate.
 
-For example, wall's own repository exposes both `wall` (an in-memory demo) and
+For example, wall's own repository exposes both `wall-demo` (an in-memory demo) and
 `wall-graphula` (SQLite-backed entity generation and replay). Other repositories
 will expose their own programs and masons.
 

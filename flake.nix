@@ -42,10 +42,11 @@
         let
           wall = pkgs.callPackage ./wall.nix { };
           wall-graphula = pkgs.callPackage ./wall-graphula.nix { };
+          wall-demo = pkgs.callPackage ./wall-demo.nix { };
         in
         {
-          inherit wall wall-graphula;
-          default = wall;
+          inherit wall wall-graphula wall-demo;
+          default = wall-demo;
         }
       );
 
@@ -54,6 +55,7 @@
         let
           wall = pkgs.callPackage ./wall.nix { };
           wall-graphula = pkgs.callPackage ./wall-graphula.nix { };
+          wall-demo = pkgs.callPackage ./wall-demo.nix { };
         in
         {
           hlint =
@@ -76,12 +78,24 @@
               }
               ''
                 cd ${self}
-                find src test wall-graphula/src wall-graphula/test wall-graphula/app -name '*.hs' -exec fourmolu --mode check {} +
+                find src test wall-graphula/src wall-graphula/test wall-graphula/app wall-demo/app -name '*.hs' -exec fourmolu --mode check {} +
                 nixfmt --check .
                 touch $out
               '';
           test = pkgs.haskell.lib.doCheck wall;
           test-wall-graphula = pkgs.haskell.lib.doCheck wall-graphula;
+          catalog-wall-demo =
+            pkgs.runCommand "catalog-wall-demo"
+              {
+                nativeBuildInputs = [ wall-demo ];
+              }
+              ''
+                wall-demo catalog > $out
+              '';
+          demo-fixture-parity = pkgs.runCommand "demo-fixture-parity" { } ''
+            diff -u ${self}/test/Wall/Fixture.hs ${self}/wall-demo/app/Wall/Fixture.hs
+            touch $out
+          '';
           lint-no-db =
             pkgs.runCommand "lint-no-db"
               {
