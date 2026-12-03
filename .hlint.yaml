@@ -8,6 +8,10 @@
   - {name: [Data.ByteString.Char8], as: BS8}
   - {name: [Data.ByteString.Lazy], as: LBS}
   - {name: [Data.ByteString.Lazy.Char8], as: LBS8}
+  - name: [Test.Hspec]
+    importStyle: explicitOrQualified
+    badidents: [hspec]
+    message: "Import Test.Hspec with an explicit import list or qualified."
 
 - functions:
   - {name: putStrLn, within: [], message: "Write CLI output to an explicit handle, such as `stdout` or `stderr`."}

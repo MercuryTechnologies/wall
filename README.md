@@ -220,7 +220,7 @@ order: `b0`, `b1`, etc.
 ```
 
 Save it as `hello.wall.json` to use it with a CLI. You are allowed to hand-write
-plans using descriptive ids. 
+plans using descriptive ids.
 
 - `formatVersion` is optional when reading and defaults to `1`.
 - wall doesn't sort dependencies for you, they need to be created in order.

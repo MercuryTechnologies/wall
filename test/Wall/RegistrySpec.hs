@@ -5,7 +5,7 @@ import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Test.Hspec
+import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
 
 import Wall
 import Wall.Fixture

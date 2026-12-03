@@ -6,7 +6,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Database.Persist (entityVal)
 import Database.Persist.Sql (toSqlKey)
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 import Wall
 import Wall.Graphula

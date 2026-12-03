@@ -4,7 +4,7 @@ import Data.Aeson (Value (Object), eitherDecode, encode, toJSON)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
-import Test.Hspec
+import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe, shouldReturn, shouldSatisfy)
 
 import Wall
 import Wall.Fixture

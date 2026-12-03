@@ -4,7 +4,7 @@ import Data.Aeson (object, (.=))
 import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 import Wall
 import Wall.Fixture

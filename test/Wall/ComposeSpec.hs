@@ -1,7 +1,7 @@
 module Wall.ComposeSpec (spec) where
 
 import Data.IORef (newIORef)
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe)
 
 import Wall
 import Wall.Fixture
