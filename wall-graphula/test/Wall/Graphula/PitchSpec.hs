@@ -2,7 +2,7 @@ module Wall.Graphula.PitchSpec (spec) where
 
 import Data.Aeson (Value, eitherDecode, encode, object, (.=))
 import Database.Persist (entityVal)
-import Test.Hspec
+import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe, shouldNotBe, shouldReturn)
 import Wall
 import Wall.Graphula
 import Wall.Graphula.Support

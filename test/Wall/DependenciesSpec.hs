@@ -2,7 +2,7 @@ module Wall.DependenciesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe)
 
 import Wall
 import Wall.Dependencies (Bond (..))

@@ -4,7 +4,7 @@ import Data.Aeson (Result (..), Value, eitherDecode, fromJSON, object, toJSON, (
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 import Wall
 import Wall.Dependencies (Bond (..))

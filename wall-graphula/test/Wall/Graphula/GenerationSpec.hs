@@ -2,7 +2,7 @@ module Wall.Graphula.GenerationSpec (spec) where
 
 import Data.Aeson (Value)
 import Database.Persist (entityVal)
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe)
 
 import Wall
 import Wall.Graphula

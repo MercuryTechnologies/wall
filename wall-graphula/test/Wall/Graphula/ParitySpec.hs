@@ -8,7 +8,7 @@ import Data.Text qualified as T
 import Data.Typeable (typeRep)
 import Database.Persist (Entity (..))
 import Database.Persist.Sql (toSqlKey)
-import Test.Hspec
+import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe, shouldNotBe, shouldReturn, shouldSatisfy)
 import Wall
 import Wall.Graphula
 import Wall.Graphula.Support

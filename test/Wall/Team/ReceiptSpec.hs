@@ -5,7 +5,7 @@ import Data.Aeson (toJSON)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 import Wall
 import Wall.Fixture (UserId (..), UserInput (..), UserOutput (..), user)

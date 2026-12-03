@@ -9,7 +9,7 @@ import Data.IORef (newIORef, readIORef)
 import Data.Text (Text)
 import System.Directory (doesFileExist, getTemporaryDirectory, removeFile)
 import System.FilePath ((</>))
-import Test.Hspec
+import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe, shouldReturn, shouldSatisfy)
 
 import Wall
 import Wall.Fixture

@@ -3,7 +3,7 @@ module Wall.MermaidSpec (spec) where
 import Data.Aeson (Value (Null))
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
-import Test.Hspec
+import Test.Hspec (Spec, describe, it, shouldBe)
 
 import Wall
 import Wall.Dependencies (Bond (..))
