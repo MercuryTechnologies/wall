@@ -3,7 +3,7 @@ module Wall.RunLogSpec (spec) where
 import Control.Monad (when)
 import Data.Aeson (Value (..), decode, encode, object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (toList)
 import Data.IORef (newIORef, readIORef)
 import Data.Text (Text)
@@ -96,23 +96,23 @@ spec = do
 
     it "wall run: success writes a four-brick run log and no partial plan" $
       withFiles $ \layoutFile paths -> do
-        BL.writeFile layoutFile (encode plan)
+        LBS.writeFile layoutFile (encode plan)
         world <- newIORef emptyWorld
         succeeded <- runCommand demoRegistry (worldBackend world) layoutFile paths
         succeeded `shouldBe` True
-        logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
+        logged <- decode <$> LBS.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4
         doesFileExist (runPathsPartial paths) `shouldReturn` False
 
     it "wall run: failure writes the run log and a partial plan with only earlier bricks" $
       withFiles $ \layoutFile paths -> do
-        BL.writeFile layoutFile (encode echoed)
+        LBS.writeFile layoutFile (encode echoed)
         world <- newIORef emptyWorld
         succeeded <- runCommand demoRegistry (worldBackend world) layoutFile paths
         succeeded `shouldBe` False
-        logged <- decode <$> BL.readFile (runPathsLog paths) :: IO (Maybe Value)
+        logged <- decode <$> LBS.readFile (runPathsLog paths) :: IO (Maybe Value)
         fmap (length . recordsOf) logged `shouldBe` Just 4
-        partial <- decode <$> BL.readFile (runPathsPartial paths) :: IO (Maybe Plan)
+        partial <- decode <$> LBS.readFile (runPathsPartial paths) :: IO (Maybe Plan)
         fmap (map laidId . planLaid) partial `shouldBe` Just ["b0", "b1", "b2", "b3"]
   where
     recordsOf = \case

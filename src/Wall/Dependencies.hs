@@ -1,5 +1,4 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE RoleAnnotations #-}
 
 -- | Typed references between bricks and the machinery describing their dependency slots.
 module Wall.Dependencies (

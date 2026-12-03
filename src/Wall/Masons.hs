@@ -1,5 +1,3 @@
-{-# LANGUAGE RoleAnnotations #-}
-
 -- | Masons: the functions that do the work for each brick.
 module Wall.Masons (
   SomeMason (..),

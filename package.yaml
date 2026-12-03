@@ -24,6 +24,7 @@ default-extensions:
 - OverloadedStrings
 - RankNTypes
 - RecordWildCards
+- RoleAnnotations
 - ScopedTypeVariables
 - TemplateHaskell
 - TypeApplications

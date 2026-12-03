@@ -62,7 +62,7 @@ import Control.Monad (forM)
 import Data.Aeson (ToJSON (..))
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy (ByteString)
-import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.IORef (IORef, atomicModifyIORef', readIORef)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Text (Text)
@@ -382,7 +382,7 @@ seedBand = do
 
 seedBandJson :: ByteString
 seedBandJson =
-  BLC.unlines
+  LBS8.unlines
     [ "{ \"formatVersion\": 1, \"name\": \"pink-floyd\","
     , "  \"laid\": ["
     , "    { \"id\": \"steve\", \"brick\": \"user\","
