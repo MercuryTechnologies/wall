@@ -11,6 +11,24 @@ dependencies:
 - text
 - transformers
 
+ghc-options:
+- -Weverything
+- -Wno-all-missed-specialisations
+- -Wno-implicit-prelude
+- -Wno-missed-specialisations
+- -Wno-missing-import-lists
+- -Wno-missing-kind-signatures
+- -Wno-missing-local-signatures
+- -Wno-missing-role-annotations
+- -Wno-missing-safe-haskell-mode
+- -Wno-monomorphism-restriction
+- -Wno-name-shadowing
+- -Wno-unsafe
+- -Wno-unused-imports
+- -Wno-unused-matches
+- -Wno-unused-packages
+- -Wno-unused-type-patterns
+
 default-extensions:
 - DeriveFunctor
 - DeriveGeneric

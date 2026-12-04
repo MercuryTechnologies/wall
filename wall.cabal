@@ -48,6 +48,7 @@ library
       TemplateHaskell
       TypeApplications
       TypeFamilies
+  ghc-options: -Weverything -Wno-all-missed-specialisations -Wno-implicit-prelude -Wno-missed-specialisations -Wno-missing-import-lists -Wno-missing-kind-signatures -Wno-missing-local-signatures -Wno-missing-role-annotations -Wno-missing-safe-haskell-mode -Wno-monomorphism-restriction -Wno-name-shadowing -Wno-unsafe -Wno-unused-imports -Wno-unused-matches -Wno-unused-packages -Wno-unused-type-patterns
   build-depends:
       aeson
     , base >=4.7 && <5
@@ -104,6 +105,7 @@ test-suite wall-test
       TemplateHaskell
       TypeApplications
       TypeFamilies
+  ghc-options: -Weverything -Wno-all-missed-specialisations -Wno-implicit-prelude -Wno-missed-specialisations -Wno-missing-import-lists -Wno-missing-kind-signatures -Wno-missing-local-signatures -Wno-missing-role-annotations -Wno-missing-safe-haskell-mode -Wno-monomorphism-restriction -Wno-name-shadowing -Wno-unsafe -Wno-unused-imports -Wno-unused-matches -Wno-unused-packages -Wno-unused-type-patterns
   build-depends:
       aeson
     , base >=4.7 && <5
