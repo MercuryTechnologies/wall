@@ -6,6 +6,7 @@ haskell.shellFor {
   packages = p: [
     p.wall
     p.wall-graphula
+    p.wall-demo
   ];
   nativeBuildInputs = with pkgs; [
     haskellPackages.cabal-install
