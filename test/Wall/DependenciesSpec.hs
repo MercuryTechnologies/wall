@@ -7,17 +7,12 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 import Wall
 import Wall.Dependencies (Bond (..))
 import Wall.Fixture
-import Wall.TH (deriveDependencies)
+import Wall.Fixture.Dependencies (CrewDependencies, CrewReferences (..), SoloDependencies)
 
-data HandBandDependencies = HandBandDependencies
-  { handManager :: UserOutput
-  , handMembers :: [UserOutput]
-  }
+data HandBandDependencies = HandBandDependencies UserOutput [UserOutput]
 
-data HandBandReferences s = HandBandReferences
-  { handManagerRef :: BrickReference s UserOutput
-  , handMembersRef :: [BrickReference s UserOutput]
-  }
+data HandBandReferences s
+  = HandBandReferences (BrickReference s UserOutput) [BrickReference s UserOutput]
 
 instance HasDependencies HandBandDependencies where
   type References HandBandDependencies s = HandBandReferences s
@@ -35,13 +30,6 @@ instance HasDependencies HandBandDependencies where
 
   buildDependencies dependencies =
     HandBandDependencies <$> fieldAt "manager" dependencies <*> fieldsAt "members" dependencies
-
-newtype SoloDependencies = SoloDependencies {soloOwner :: UserOutput}
-
-newtype CrewDependencies = CrewDependencies {crewMembers :: [UserOutput]}
-
-$(deriveDependencies ''SoloDependencies)
-$(deriveDependencies ''CrewDependencies)
 
 spec :: Spec
 spec = do

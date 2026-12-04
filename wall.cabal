@@ -71,6 +71,7 @@ test-suite wall-test
       Wall.Fixture.Colliding
       Wall.Fixture.Company
       Wall.Fixture.Conflict
+      Wall.Fixture.Dependencies
       Wall.Fixture.Receipt
       Wall.Fixture.ReceiptTest
       Wall.Fixture.Split

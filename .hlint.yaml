@@ -8,6 +8,13 @@
   - {name: [Data.ByteString.Char8], as: BS8}
   - {name: [Data.ByteString.Lazy], as: LBS}
   - {name: [Data.ByteString.Lazy.Char8], as: LBS8}
+  - {name: [Data.List], as: List}
+  - {name: [Data.List.NonEmpty], as: NE}
+  - {name: [Data.Map], as: Map}
+  - {name: [Data.Set], as: Set}
+  - {name: [Data.Text], as: T}
+  - {name: [Data.Text.Encoding], as: TE}
+  - {name: ["**.*Spec"], within: [], message: "Do not import Spec modules; move shared code to a fixture module."}
   - name: [Test.Hspec]
     importStyle: explicitOrQualified
     badidents: [hspec]
@@ -17,11 +24,58 @@
   - {name: putStrLn, within: [], message: "Write CLI output to an explicit handle, such as `stdout` or `stderr`."}
   - {name: Data.List.nub, within: [], message: "nub is O(n^2). Use nubOrd instead (from Data.Containers.ListUtils)."}
   - {name: Data.List.nubBy, within: [], message: "nubBy is O(n^2). Use nubOrdOn instead (from Data.Containers.ListUtils)."}
+  - {name: print, within: []}
+  - {name: read, within: []}
+  - {name: Data.Maybe.fromJust, within: []}
+  - {name: Data.List.head, within: []}
+  - {name: Data.List.last, within: []}
+  - {name: Data.List.init, within: []}
+  - {name: Data.List.tail, within: []}
+  - {name: Data.List.scanr1, within: []}
+  - {name: Data.List.minimum, within: []}
+  - {name: Data.List.maximum, within: []}
+  - {name: Data.List.minimumBy, within: []}
+  - {name: Data.List.maximumBy, within: []}
+  - {name: Data.List.foldl1, within: []}
+  - {name: Data.List.foldl1', within: []}
+  - {name: Data.List.foldr1, within: []}
+  - {name: Data.Foldable.minimum, within: []}
+  - {name: Data.Foldable.maximum, within: []}
+  - {name: Data.Foldable.minimumBy, within: []}
+  - {name: Data.Foldable.maximumBy, within: []}
+  - {name: Data.Foldable.foldl1, within: []}
+  - {name: Data.Foldable.foldr1, within: []}
+  - {name: Debug.Trace.trace, within: []}
+  - {name: Debug.Trace.traceId, within: []}
+  - {name: Debug.Trace.traceShow, within: []}
+  - {name: Debug.Trace.traceShowId, within: []}
+  - {name: Debug.Trace.traceWith, within: []}
+  - {name: Debug.Trace.traceShowWith, within: []}
+  - {name: Debug.Trace.traceStack, within: []}
+  - {name: Debug.Trace.traceIO, within: []}
+  - {name: Debug.Trace.traceM, within: []}
+  - {name: Debug.Trace.traceShowM, within: []}
 
 # RoleAnnotations is a default extension in package.yaml.
 - extensions:
   - default: true
+  - {name: DeriveFunctor, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: DeriveGeneric, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: DeriveTraversable, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: DerivingStrategies, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: ExistentialQuantification, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: GeneralizedNewtypeDeriving, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: ImportQualifiedPost, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: LambdaCase, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: NamedFieldPuns, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: OverloadedStrings, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: RankNTypes, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: RecordWildCards, within: [], message: "Do not explicitly enable default extensions"}
   - {name: RoleAnnotations, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: ScopedTypeVariables, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: TemplateHaskell, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: TypeApplications, within: [], message: "Do not explicitly enable default extensions"}
+  - {name: TypeFamilies, within: [], message: "Do not explicitly enable default extensions"}
 
 - group:
     name: Avoid quadratic fromListWith (flip (<>))
@@ -57,3 +111,9 @@
           lhs: fromListWith (flip mappend)
           rhs: fromListWith mappend . reverse
           note: *quadratic-fromListWith
+
+- error: {lhs: return, rhs: pure, name: Prefer pure}
+- error: {lhs: fit, rhs: it, name: Unfocus}
+- error: {lhs: fdescribe, rhs: describe, name: Unfocus}
+- error: {lhs: fspecify, rhs: specify, name: Unfocus}
+- error: {lhs: fcontext, rhs: context, name: Unfocus}

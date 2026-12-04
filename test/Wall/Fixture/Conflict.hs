@@ -1,5 +1,6 @@
 module Wall.Fixture.Conflict (
   Conflict,
+  ConflictMasons (ConflictMasons),
   conflictRegistry,
 ) where
 
