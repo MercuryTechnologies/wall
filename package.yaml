@@ -1,5 +1,7 @@
 name:    wall
 version: "0.5.0"
+license:   MIT
+copyright: 2026 Mercury Technologies, Inc.
 
 dependencies:
 - base >= 4.7 && < 5

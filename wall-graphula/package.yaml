@@ -1,5 +1,7 @@
 name:    wall-graphula
 version: "0.0.1"
+license:   MIT
+copyright: 2026 Mercury Technologies, Inc.
 
 dependencies:
 - base >= 4.7 && < 5
