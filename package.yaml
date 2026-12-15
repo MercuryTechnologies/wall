@@ -2,7 +2,12 @@ name:    wall
 version: "0.5.0"
 license:   MIT
 copyright: 2026 Mercury Technologies, Inc.
-synopsis: Declare entities and their dependency graph. Interpret the graph in any monadic context.
+maintainer:
+- chiroptical
+- parsonsmatt
+- jade
+- becca
+synopsis: Declare entities and their dependency graph; interpret it in any monad
 description: |
   Describes how the entities a system needs are created, and in what order. The
   library is like graphula, but it is not tied to persistent or Arbitrary.
