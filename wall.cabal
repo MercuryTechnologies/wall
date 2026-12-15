@@ -23,6 +23,10 @@ description:    Describes how the entities a system needs are created, and in wh
 category:       Development, Data, Testing
 homepage:       https://github.com/MercuryTechnologies/wall#readme
 bug-reports:    https://github.com/MercuryTechnologies/wall/issues
+maintainer:     chiroptical,
+                parsonsmatt,
+                jade,
+                becca
 copyright:      2026 Mercury Technologies, Inc.
 license:        MIT
 license-file:   LICENSE
