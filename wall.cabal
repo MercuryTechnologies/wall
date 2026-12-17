@@ -95,10 +95,12 @@ test-suite wall-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Wall.BlogSpec
       Wall.ComposeSpec
       Wall.DependenciesSpec
       Wall.Fixture
       Wall.Fixture.Billing
+      Wall.Fixture.Blog
       Wall.Fixture.Colliding
       Wall.Fixture.Company
       Wall.Fixture.Conflict
